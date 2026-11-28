@@ -1,0 +1,23 @@
+# Shared by every runner scale set in ../scale-sets.yaml. Helm merges maps across value files
+# but replaces lists, so the containers/volumes lists live entirely in the profile file.
+githubConfigSecret: github-secret
+
+# No idle runners: every scale set starts its runner pod when a job is queued.
+minRunners: 0
+
+controllerServiceAccount:
+  name: github-runner-controller-gha-rs-controller
+  namespace: github-runner
+
+template:
+  spec:
+    restartPolicy: Never
+    affinity:
+      nodeAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+          nodeSelectorTerms:
+            - matchExpressions:
+                - key: kubernetes.io/hostname
+                  operator: In
+                  values:
+                    - asgard

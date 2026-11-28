@@ -1,0 +1,19 @@
+# No containerMode: steps run directly on the runner (kubernetes-novolume refuses jobs without
+# a job `container:`), and docker/buildx/dagger talk to the long-lived shared-dind, whose
+# build cache survives between jobs.
+template:
+  spec:
+    containers:
+      - name: runner
+        image: ghcr.io/actions/actions-runner:latest
+        command: ["/home/runner/run.sh"]
+        env:
+          - name: DOCKER_HOST
+            value: tcp://shared-dind.github-runner.svc:2375
+        resources:
+          requests:
+            cpu: 100m
+            memory: 512Mi
+          limits:
+            cpu: "2"
+            memory: 4Gi

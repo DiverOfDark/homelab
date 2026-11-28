@@ -1,0 +1,128 @@
+# Every GitHub Actions runner scale set, one list entry each. A personal account can only
+# register runners per repository, so each repo gets its own scale set (and listener pod); they
+# all share the one controller (controller.yaml), asgard, and shared-dind.
+#
+# Each entry picks a profile, values/<profile>.yaml, layered on values/common.yaml:
+#   kubernetes    job steps in their own pods (kubernetes-novolume); the job pod's ServiceAccount
+#                 comes from the `hook` ConfigMap (default hook-extension = `default` SA, which
+#                 reads all Secrets; hook-extension-renovate-agent = read-only `renovate-agent` SA)
+#   shared-dind   steps run on the runner; docker → shared-dind (cache survives between jobs)
+#   dind-sidecar  private privileged dind per runner (kind clusters, /dev/kvm, /lib/modules)
+#
+# No scale set keeps an idle runner (minRunners: 0 in values/common.yaml): a job waits ~30s
+# for its runner pod instead.
+#
+# `app` is the Argo CD Application name and so the Helm release name; `scaleSet` is the
+# `runs-on:` label. Both must stay as they are for the existing entries: renaming either one
+# creates a new scale set next to the old one instead of replacing it.
+#
+# Adding a repo: add an entry here and the repo's `runs-on: <scaleSet>`.
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: github-runner-scale-sets
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  syncPolicy:
+    # Removing the ApplicationSet (or an entry) must not tear down a scale set mid-job.
+    preserveResourcesOnDeletion: true
+  generators:
+    - list:
+        elements:
+          # Homelab CI/CD (.github/workflows/homelab.yml).
+          - app: github-runner-instance
+            repo: https://github.com/diverofdark/homelab
+            scaleSet: github-runner-instance
+            profile: kubernetes
+            maxRunners: 2
+
+          # Renovate triage agent of this repo (.github/workflows/renovate-agent.yml). One run
+          # at a time (the workflow has a concurrency group anyway).
+          - app: github-runner-renovate-agent
+            repo: https://github.com/diverofdark/homelab
+            scaleSet: renovate-agent
+            profile: kubernetes
+            hook: hook-extension-renovate-agent
+            maxRunners: 1
+
+          # Renovate agent of the app repos (DiverOfDark/renovate-config:
+          # .github/workflows/renovate-agent.yml), one run per app repo; up to 4 repos at once.
+          - app: github-runner-renovate-agent-apps
+            repo: https://github.com/DiverOfDark/renovate-config
+            scaleSet: renovate-agent-apps
+            profile: kubernetes
+            hook: hook-extension-renovate-agent
+            maxRunners: 4
+
+          # The job only installs the Dagger CLI and runs `dagger check`; Dagger starts its
+          # engine as a container on shared-dind and reuses it (cold run minutes, warm seconds).
+          - app: github-runner-appbahn-dev
+            repo: https://github.com/DiverOfDark/appbahn-dev
+            scaleSet: appbahn-dev
+            profile: shared-dind
+            maxRunners: 2
+
+          # One runner at a time: each card's build is a 10 GB+ CUDA image on asgard's SATA SSD,
+          # which it shares with etcd. The matrix runs serially rather than tripling the I/O.
+          - app: github-runner-difflab
+            repo: https://github.com/DiverOfDark/difflab
+            scaleSet: github-runner-difflab
+            profile: shared-dind
+            maxRunners: 1
+
+          # E2E (repo variable E2E_RUNS_ON). Fork PRs never reach these runners: the pipeline
+          # routes them to GitHub-hosted runners. 4 kind clusters at a time on asgard
+          # (12 threads / 64 GB); the pipeline's matrix is 6 jobs.
+          - app: github-runner-gitimage
+            repo: https://github.com/DiverOfDark/gitimage
+            scaleSet: gitimage-e2e
+            profile: dind-sidecar
+            maxRunners: 4
+  template:
+    metadata:
+      name: "{{ .app }}"
+      namespace: argocd
+    spec:
+      project: default
+      sources:
+        # Keep in step with gha-runner-scale-set-controller in controller.yaml (Renovate
+        # groups the two).
+        - repoURL: ghcr.io/actions/actions-runner-controller-charts
+          chart: gha-runner-scale-set
+          targetRevision: 0.15.1
+          helm:
+            valueFiles:
+              - $values/k3s-userapps/github-runner/values/common.yaml
+              - "$values/k3s-userapps/github-runner/values/{{ .profile }}.yaml"
+            # A string, not valuesObject: the chart ignores maxRunners unless it is a number,
+            # and templated valuesObject fields always come out as strings.
+            values: |
+              githubConfigUrl: "{{ .repo }}"
+              runnerScaleSetName: "{{ .scaleSet }}"
+              maxRunners: {{ .maxRunners }}
+              {{- if hasKey . "hook" }}
+              template:
+                spec:
+                  volumes:
+                    - name: hook-extension
+                      configMap:
+                        name: "{{ .hook }}"
+              {{- end }}
+        - repoURL: https://github.com/DiverOfDark/homelab.git
+          targetRevision: HEAD
+          ref: values
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: github-runner
+      syncPolicy:
+        automated:
+          prune: true
+        syncOptions:
+          - CreateNamespace=true
+          - ServerSideApply=true
+          - RespectIgnoreDifferences=true
+        managedNamespaceMetadata:
+          labels:
+            pod-security.kubernetes.io/enforce: privileged
