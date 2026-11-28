@@ -323,6 +323,21 @@ spec:
                       cpu: "100m"
                       memory: "1Gi"
                   priorityClassName: system-cluster-critical
+                  # One MDS per host. 4 MDS (2 active + 2 standby-replay) on 4
+                  # eligible nodes (midgard is tainted `edge`), so every active
+                  # rank's standby is on another host. Without this, all 4 MDS
+                  # stacked on one node (2026-11-28: all on asgard after a
+                  # rebalance) and that node's reboot took CephFS down
+                  # cluster-wide. Hard rule on purpose: when a node is down its
+                  # MDS stays Pending rather than doubling up elsewhere.
+                  placement:
+                    podAntiAffinity:
+                      requiredDuringSchedulingIgnoredDuringExecution:
+                        - topologyKey: kubernetes.io/hostname
+                          labelSelector:
+                            matchLabels:
+                              app: rook-ceph-mds
+                              rook_file_system: ceph-filesystem
               storageClass:
                 enabled: true
                 isDefault: false
