@@ -28,8 +28,9 @@ spec:
         # the host's own modprobe; without the Talos modules it fails with
         # "Module vhost_vsock not found".
 
-        # 3 kind clusters at a time on asgard (12 threads / 64 GB); the pipeline's matrix is 6 jobs.
-        maxRunners: 3
+        # 4 kind clusters at a time on asgard (12 threads / 64 GB). One e2e leg peaks at ~3 cores and
+        # ~3.5 GB; asgard already peaks at ~11 busy cores with other runner sets, so CPU is the limit.
+        maxRunners: 4
         minRunners: 0
         controllerServiceAccount:
           name: "github-runner-controller-gha-rs-controller"
