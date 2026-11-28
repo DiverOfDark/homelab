@@ -1,5 +1,5 @@
 # No containerMode: steps run directly on the runner (kubernetes-novolume refuses jobs without
-# a job `container:`), and docker/buildx/dagger talk to the long-lived shared-dind, whose
+# a job `container:`), and docker and buildx talk to the long-lived shared-dind, whose
 # build cache survives between jobs.
 template:
   spec:
