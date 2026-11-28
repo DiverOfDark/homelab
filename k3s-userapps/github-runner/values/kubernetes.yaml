@@ -1,0 +1,37 @@
+# Every job step runs in its own pod (kubernetes-novolume), shaped by a container-hook template.
+# The hook template decides the job pod's ServiceAccount, so it is per scale set (`hook` in
+# ../scale-sets.yaml, default hook-extension):
+#   hook-extension                  Homelab CI/CD: `default` SA, which reads all Secrets
+#                                   (terraform-kubernetes, for the apply job). Trusted code only.
+#   hook-extension-renovate-agent   Renovate agents: read-only `renovate-agent` SA (see
+#                                   ../renovate-agent.yaml). The agent is an LLM reading untrusted text.
+#
+# The runner pod itself only drives the job pods (peak ~300 MiB / 0.05 CPU); the job's
+# resources come from the hook template.
+containerMode:
+  type: kubernetes-novolume
+
+template:
+  spec:
+    containers:
+      - name: runner
+        image: ghcr.io/actions/actions-runner:latest
+        command: ["/home/runner/run.sh"]
+        env:
+          - name: ACTIONS_RUNNER_CONTAINER_HOOK_TEMPLATE
+            value: /etc/hook-extension/template.yaml
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            cpu: "1"
+            memory: 2Gi
+        volumeMounts:
+          - name: hook-extension
+            mountPath: /etc/hook-extension
+            readOnly: true
+    volumes:
+      - name: hook-extension
+        configMap:
+          name: hook-extension

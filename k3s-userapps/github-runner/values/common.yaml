@@ -2,6 +2,9 @@
 # but replaces lists, so the containers/volumes lists live entirely in the profile file.
 githubConfigSecret: github-secret
 
+# No idle runners: every scale set starts its runner pod when a job is queued.
+minRunners: 0
+
 controllerServiceAccount:
   name: github-runner-controller-gha-rs-controller
   namespace: github-runner
