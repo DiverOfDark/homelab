@@ -81,6 +81,26 @@ spec:
       port: 2375
       targetPort: 2375
 ---
+# The daemon is privileged and its API (2375) has no auth, so whoever reaches it has root on
+# asgard. Only this namespace's pods may connect: runner pods (DOCKER_HOST), the Homelab CI/CD
+# job pods (docker on 2375, testcontainers' mapped ports on any port; see hook-extension.yaml)
+# and the prune CronJob. Kubelet probes come from the node and Cilium always allows them.
+# Egress is open: builds pull images and reach the internet.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: shared-dind
+  namespace: github-runner
+spec:
+  podSelector:
+    matchLabels:
+      app: shared-dind
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector: {}
+---
 apiVersion: batch/v1
 kind: CronJob
 metadata:
