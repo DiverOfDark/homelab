@@ -384,6 +384,27 @@ patches:
     # above. Both paths target the same MetalLB-exposed vector so kernel panics
     # are retained in VictoriaLogs across the reboot.
     url: udp://192.168.179.13:5051/
+  # Keep tailscale's WireGuard off the Cilium overlay. Every node's tailscaled
+  # advertises all its interface IPs as endpoint candidates, including its
+  # cilium_host IP (10.244.x.y). From midgard that IP is reachable through
+  # Cilium's VXLAN, which itself rides tailscale, so the peer path became
+  # tailscale-in-VXLAN-in-tailscale: packet loss and cilium-health flaps
+  # midgard<->home (28-43% of minutes unreachable on 2026-11-28; niflheimr's
+  # endpoint was 10.244.3.239). Removing the pod CIDRs from TS_ROUTES did not
+  # help, because the overlay route is Cilium's, not tailscale's.
+  # tailscaled marks its own sockets with 0x80000/0xff0000 (its rule 5210
+  # "lookup main"); this rule sits just before it and makes the pod range
+  # unreachable for those packets only, so tailscale's path probes to
+  # 10.244.x fail at once and it keeps the LAN or public endpoint. Pod
+  # traffic is unmarked and unaffected.
+  - |-
+    apiVersion: v1alpha1
+    kind: RoutingRuleConfig
+    name: "5200"
+    dst: 10.244.0.0/16
+    fwMark: 524288     # 0x80000
+    fwMask: 16711680   # 0xff0000
+    action: unreachable
   # Registry pull-through cache via Harbor (k3s-apps/harbor.yaml). One proxy
   # project per upstream (terraform/harbor.tf: harbor_project.<name>), each
   # exposed at harbor.kirillorlov.pro/v2/<project>/<image>. `overridePath:
