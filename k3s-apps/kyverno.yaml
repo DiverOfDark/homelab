@@ -50,6 +50,16 @@ spec:
               extraResources: *cnpgBackupRbac
         reportsController:
           replicas: 1
+          # CEL policies (policies.kyverno.io) only go Ready once the reports
+          # controller can read their trigger kinds; without this the CNPG
+          # Generating/MutatingPolicies sit at RBACPermissionsGranted=False
+          # and ArgoCD marks k3s-objects Degraded.
+          rbac:
+            clusterRole:
+              extraResources:
+                - apiGroups: ["postgresql.cnpg.io"]
+                  resources: ["clusters"]
+                  verbs: ["get", "list", "watch"]
         cleanupController:
           replicas: 1
   ignoreDifferences:
