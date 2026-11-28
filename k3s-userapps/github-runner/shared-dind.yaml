@@ -17,6 +17,11 @@ spec:
       labels:
         app: shared-dind
     spec:
+      # dockerd never talks to the API server. Without this, the pod would carry the namespace's
+      # `default` ServiceAccount token, which reads every Secret in the cluster
+      # (terraform-kubernetes, see role-binding.yaml). Any job on this daemon can start a
+      # privileged container and read the token from this pod's filesystem.
+      automountServiceAccountToken: false
       terminationGracePeriodSeconds: 60
       nodeSelector:
         kubernetes.io/hostname: asgard
@@ -94,6 +99,7 @@ spec:
       template:
         spec:
           restartPolicy: Never
+          automountServiceAccountToken: false
           containers:
             - name: prune
               image: docker:29-cli
