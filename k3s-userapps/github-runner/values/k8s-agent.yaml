@@ -1,0 +1,30 @@
+# Renovate triage agents: kubernetes-novolume job pods under the read-only `renovate-agent`
+# ServiceAccount (set by the hook-extension-renovate-agent template, see ../renovate-agent.yaml),
+# never the secret-reading `default` one. The agent is an LLM reading untrusted release notes.
+containerMode:
+  type: kubernetes-novolume
+
+template:
+  spec:
+    containers:
+      - name: runner
+        image: ghcr.io/actions/actions-runner:latest
+        command: ["/home/runner/run.sh"]
+        env:
+          - name: ACTIONS_RUNNER_CONTAINER_HOOK_TEMPLATE
+            value: /etc/hook-extension/template.yaml
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            cpu: "1"
+            memory: 2Gi
+        volumeMounts:
+          - name: hook-extension
+            mountPath: /etc/hook-extension
+            readOnly: true
+    volumes:
+      - name: hook-extension
+        configMap:
+          name: hook-extension-renovate-agent

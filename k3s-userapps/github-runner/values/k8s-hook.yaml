@@ -1,0 +1,31 @@
+# Homelab CI/CD: every job step runs in its own pod (kubernetes-novolume) shaped by the
+# hook-extension template (DOCKER_HOST → shared-dind, Harbor prefix for testcontainers).
+# Job pods run as the namespace's `default` ServiceAccount, which can read all Secrets
+# (terraform-kubernetes, for the apply job): only for repos whose code you trust.
+containerMode:
+  type: kubernetes-novolume
+
+template:
+  spec:
+    containers:
+      - name: runner
+        image: ghcr.io/actions/actions-runner:latest
+        command: ["/home/runner/run.sh"]
+        env:
+          - name: ACTIONS_RUNNER_CONTAINER_HOOK_TEMPLATE
+            value: /etc/hook-extension/template.yaml
+        resources:
+          requests:
+            cpu: 100m
+            memory: 512Mi
+          limits:
+            cpu: "4"
+            memory: 16Gi
+        volumeMounts:
+          - name: hook-extension
+            mountPath: /etc/hook-extension
+            readOnly: true
+    volumes:
+      - name: hook-extension
+        configMap:
+          name: hook-extension

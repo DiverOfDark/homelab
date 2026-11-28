@@ -31,6 +31,13 @@
       ]
     },
     {
+      "description": "actions-runner-controller: the gha-runner-scale-set chart (k3s-userapps/github-runner/scale-sets.yaml) must run the same version as the gha-runner-scale-set-controller chart (controller.yaml); bump both in one PR.",
+      "groupName": "actions-runner-controller",
+      "matchPackageNames": [
+        "ghcr.io/actions/actions-runner-controller-charts/**"
+      ]
+    },
+    {
       "matchUpdateTypes": [
         "patch"
       ],
