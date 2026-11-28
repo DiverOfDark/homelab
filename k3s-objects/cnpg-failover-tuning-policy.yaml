@@ -1,11 +1,11 @@
-apiVersion: kyverno.io/v1
-kind: ClusterPolicy
+apiVersion: policies.kyverno.io/v1
+kind: MutatingPolicy
 metadata:
   name: cnpg-failover-tuning
   annotations:
     # Lives in the k3s-objects ArgoCD app, separate from the kyverno
     # Application. On a fresh cluster ArgoCD may try to apply this before the
-    # kyverno.io CRDs exist; the sync fails and self-heals on retry.
+    # policies.kyverno.io CRDs exist; the sync fails and self-heals on retry.
     policies.kyverno.io/title: CNPG Failover Tuning
     policies.kyverno.io/category: CloudNativePG
     policies.kyverno.io/description: >-
@@ -15,31 +15,34 @@ metadata:
       failover bumps the PostgreSQL timeline, and divergent timelines are what
       trip the known wal-restore loop bug (cloudnative-pg/cloudnative-pg
       #10419). A non-zero failoverDelay makes the operator ride out brief
-      blips. The precondition only patches Clusters where failoverDelay is
+      blips. The match condition only patches Clusters where failoverDelay is
       still 0/unset, so an explicit per-cluster override in git always wins.
 spec:
-  # mutate-existing: patches Clusters already in the cluster, re-runs on policy
-  # create/update, and reconciles ~hourly. Idempotent - the precondition makes
-  # it a no-op once failoverDelay is set, so there is no reconcile churn.
-  mutateExistingOnPolicyUpdate: true
-  rules:
-    - name: set-failover-delay
-      match:
-        any:
-          - resources:
-              kinds:
-                - postgresql.cnpg.io/v1/Cluster
-      preconditions:
-        all:
-          - key: "{{ request.object.spec.failoverDelay || `0` }}"
-            operator: Equals
-            value: 0
-      mutate:
-        targets:
-          - apiVersion: postgresql.cnpg.io/v1
-            kind: Cluster
-            namespace: "{{ request.object.metadata.namespace }}"
-            name: "{{ request.object.metadata.name }}"
-        patchStrategicMerge:
-          spec:
-            failoverDelay: 60
+  # Ignore: a Kyverno outage must never block CNPG Cluster writes; the
+  # mutate-existing path below patches the Cluster afterwards anyway.
+  failurePolicy: Ignore
+  evaluation:
+    # admission (default on): patches new/updated Clusters inline AND queues
+    # the mutate-existing request for the same trigger.
+    # mutateExisting: also patches Clusters already in the cluster, on policy
+    # create/update and on the ~hourly reconcile. Idempotent - the match
+    # condition makes it a no-op once failoverDelay is set.
+    mutateExisting:
+      enabled: true
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["postgresql.cnpg.io"]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["clusters"]
+  matchConditions:
+    - name: failover-delay-unset
+      expression: >-
+        object.spec.?failoverDelay.orValue(0) == 0
+  mutations:
+    # JSONPatch "add" also replaces an existing 0 value; no dependency on the
+    # CRD schema (ApplyConfiguration needs a typed converter).
+    - patchType: JSONPatch
+      jsonPatch:
+        expression: >-
+          [JSONPatch{op: "add", path: "/spec/failoverDelay", value: 60}]
