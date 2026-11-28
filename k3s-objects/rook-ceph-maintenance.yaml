@@ -58,7 +58,7 @@ spec:
                 - -c
                 - |
                   set -eu
-                  TOOLBOX=$(kubectl -n rook-ceph get pod -l app=rook-ceph-tools -o jsonpath='{.items[0].metadata.name}')
+                  TOOLBOX=$(kubectl -n rook-ceph get pod -l app=rook-ceph-tools --field-selector=status.phase=Running -o jsonpath='{.items[0].metadata.name}')
                   echo "Using toolbox pod: $TOOLBOX"
                   OSDS=$(kubectl -n rook-ceph exec "$TOOLBOX" -- ceph osd ls)
                   for osd in $OSDS; do
