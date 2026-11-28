@@ -248,13 +248,6 @@ spec:
                 resource.customizations.ignoreDifferences.apiextensions.k8s.io_CustomResourceDefinition: |
                   jqPathExpressions:
                     - '.spec.conversion'
-                resource.customizations.ignoreDifferences.kyverno.io_ClusterPolicy: |
-                  jqPathExpressions:
-                    - '.spec.admission'
-                    - '.spec.background'
-                    - '.spec.emitWarning'
-                    - '.spec.validationFailureAction'
-                    - '.spec.rules[]?.skipBackgroundRequests'
             dex:
               enabled: false
         

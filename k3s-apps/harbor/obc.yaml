@@ -8,9 +8,10 @@
 #
 # Harbor's registry pod expects those same credentials but under the env
 # names REGISTRY_STORAGE_S3_ACCESSKEY / REGISTRY_STORAGE_S3_SECRETKEY.
-# The Kyverno ClusterPolicy in obc-secret-policy.yaml projects the
-# AWS_*-named keys into a sibling Secret with the registry's expected
-# key names, which harbor.yaml references via existingSecret.
+# registry-s3-pushsecret.yaml copies the AWS_*-named keys into OpenBao
+# under the registry's expected key names, and
+# registry-s3-externalsecret.yaml materializes them as the
+# harbor-registry-s3 Secret that harbor.yaml references via existingSecret.
 #
 # bucketName is explicit (not generateBucketName) so harbor.yaml can
 # hardcode the bucket and not depend on a dynamically-rendered value.
