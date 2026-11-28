@@ -56,12 +56,13 @@ spec:
             hook: hook-extension-renovate-agent
             maxRunners: 4
 
-          # The job only installs the Dagger CLI and runs `dagger check`; Dagger starts its
-          # engine as a container on shared-dind and reuses it (cold run minutes, warm seconds).
+          # The job installs Nix and runs `nix build` / `nix run`; build outputs come from the
+          # nix-cache bucket, so nothing needs to survive between jobs. Each job starts its own
+          # k3s cluster for e2e, in a daemon no other job shares.
           - app: github-runner-appbahn-dev
             repo: https://github.com/DiverOfDark/appbahn-dev
             scaleSet: appbahn-dev
-            profile: shared-dind
+            profile: dind-sidecar
             maxRunners: 2
 
           # One runner at a time: each card's build is a 10 GB+ CUDA image on asgard's SATA SSD,
