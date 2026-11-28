@@ -52,7 +52,7 @@ spec:
             timeoutSeconds: 3
             successThreshold: 1
             failureThreshold: 15
-        - image: 'ghcr.io/paperless-ngx/paperless-ngx:3.4.2'
+        - image: 'ghcr.io/paperless-ngx/paperless-ngx:3.5.1'
           name: paperless
           ports:
             - containerPort: 8000
@@ -73,6 +73,10 @@ spec:
               value: rus eng deu
             - name: PAPERLESS_URL
               value: https://paperless.kirillorlov.pro
+            # 3.5+ derives ALLOWED_HOSTS from PAPERLESS_URL only (was "*"), so
+            # in-cluster callers (hugin widget via the Service) need listing.
+            - name: PAPERLESS_ALLOWED_HOSTS
+              value: paperless.paperless.svc.cluster.local,paperless.paperless.svc,paperless
             - name: PAPERLESS_TIME_ZONE
               value: Europe/Berlin
             - name: PAPERLESS_ADMIN_USER
@@ -97,6 +101,10 @@ spec:
             httpGet:
               path: /
               port: 8000
+              # kubelet sends the pod IP as Host, which 3.5+ rejects with 400.
+              httpHeaders:
+                - name: Host
+                  value: localhost
             initialDelaySeconds: 30
             periodSeconds: 10
             timeoutSeconds: 5
@@ -106,6 +114,10 @@ spec:
             httpGet:
               path: /
               port: 8000
+              # kubelet sends the pod IP as Host, which 3.5+ rejects with 400.
+              httpHeaders:
+                - name: Host
+                  value: localhost
             initialDelaySeconds: 10
             periodSeconds: 5
             timeoutSeconds: 3
