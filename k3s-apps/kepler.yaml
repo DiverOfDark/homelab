@@ -13,7 +13,7 @@ spec:
     # NICs, fans or PSU losses. Dashboard: k3s-userapps/grafana-dashboards/kepler.yaml
     repoURL: quay.io/sustainable_computing_io/charts
     chart: kepler
-    targetRevision: 0.14.1
+    targetRevision: 0.14.2
     helm:
       valuesObject:
         daemonset:
