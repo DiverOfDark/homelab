@@ -1,0 +1,60 @@
+# Deletes terminated (Succeeded/Failed) pods that are NOT owned by a Job.
+#
+# Why this exists: when a node shuts down or reboots (Talos upgrades,
+# graceful node shutdown), pods owned by ReplicaSets/DaemonSets end up in
+# phase Failed (reason NodeShutdown/Terminated) or Succeeded. Their
+# controller starts replacements but never deletes the old pod objects.
+# Nothing else removes them:
+#   - kube-cleanup-operator only handles Job-owned and owner-less pods.
+#   - kube-controller-manager podGC only fires above
+#     --terminated-pod-gc-threshold (200 in talos/talconfig.yaml), and this
+#     cluster usually sits well below that, so they pile up for weeks.
+# Job pods are left to kube-cleanup-operator so its retention settings
+# still apply.
+apiVersion: policies.kyverno.io/v1
+kind: DeletingPolicy
+metadata:
+  name: cleanup-terminated-pods
+  annotations:
+    policies.kyverno.io/title: Cleanup terminated controller pods
+    policies.kyverno.io/description: >-
+      Hourly, deletes Succeeded/Failed pods not owned by a Job once they have
+      been terminated for more than 6 hours (keeps logs around for debugging).
+spec:
+  schedule: "17 * * * *"
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["*"]
+        resources: ["pods"]
+        scope: Namespaced
+  variables:
+    # Ready condition flips to False when the pod terminates, so its
+    # lastTransitionTime is the closest thing to a "finished at" time.
+    # Fall back to creationTimestamp when the condition is missing.
+    - name: finishedAt
+      expression: >-
+        object.status.?conditions.orValue([]).exists(c, c.type == 'Ready')
+          ? timestamp(object.status.conditions.filter(c, c.type == 'Ready')[0].lastTransitionTime)
+          : timestamp(object.metadata.creationTimestamp)
+  conditions:
+    - name: is-terminated
+      expression: "object.status.?phase.orValue('') in ['Succeeded', 'Failed']"
+    - name: not-job-owned
+      expression: "!object.metadata.?ownerReferences.orValue([]).exists(o, o.kind == 'Job')"
+    - name: terminated-long-enough
+      expression: "time.now() - variables.finishedAt > duration('6h')"
+---
+# The kyverno cleanup controller has no rights on pods by default; this
+# ClusterRole is aggregated into kyverno:cleanup-controller via the label.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kyverno:cleanup-controller:terminated-pods
+  labels:
+    rbac.kyverno.io/aggregate-to-cleanup-controller: "true"
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch", "delete"]
