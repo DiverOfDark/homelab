@@ -15,7 +15,7 @@ terraform {
     }
     bunnynet = {
       source  = "registry.terraform.io/BunnyWay/bunnynet"
-      version = "0.20.3"
+      version = "0.21.0"
     }
     harbor = {
       source  = "goharbor/harbor"
