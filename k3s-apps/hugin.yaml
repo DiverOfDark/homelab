@@ -184,14 +184,15 @@ spec:
                   href: https://github.com/
           services:
             - group: Infra
-              name: FritzBox
+              name: Speedport
               href: http://192.168.178.1/
-              icon: https://raw.githubusercontent.com/homarr-labs/dashboard-icons/refs/heads/main/svg/avm-fritzbox.svg
+              icon: https://raw.githubusercontent.com/homarr-labs/dashboard-icons/refs/heads/main/svg/telekom.svg
+              description: Telekom FTTH router
               widget:
-                type: fritzbox
+                type: speedport
                 params:
                   url: http://192.168.178.1/
-                  hint: "No credentials are available, so do not use login_sid.lua. Use the unauthenticated TR-064/UPnP SOAP services on port 49000 (igdupnp/control/WANCommonIFC1 GetAddonInfos and GetCommonLinkProperties, WANIPConn1 GetStatusInfo): show connection status, uptime, and current down and up rates. Never show session ids or challenges."
+                  hint: "Speedport 7 (Askey, GPON fibre). No login needed: GET api/getRouterStatus (internetStatus, broadbandStatus), api/getWanType (optical_link_status, rx_signal_level like \"-26,78 dBm\" with a decimal comma, internet_status_downstream/upstream = line rate) and api/getDeviceInfo (uptime like \"0 d, 2H:34M\"). Show internet status, optical rx level, line rate and uptime. Internet or optical link not Up = error; rx level at or below -27 dBm = warn, at or below -28 dBm = error (GPON class B+ sensitivity). Never show serial numbers, MAC addresses, public IPs, SSIDs or phone numbers."
             - group: Infra
               name: Pihole
               href: http://192.168.178.2/
