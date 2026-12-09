@@ -74,3 +74,30 @@
     --ssh={{ 'true' if tailscale_enable_ssh else 'false' }}
     --accept-risk=lose-ssh
   changed_when: false
+
+# Self-healing for a tailscaled that stays "Running" but never gets a netmap
+# from headscale (alfheimr after a home WAN failover, 2026-12-09: offline to
+# the tailnet ~30 min until a manual restart). See the script's docstring.
+- name: Install tailscale watchdog script
+  ansible.builtin.copy:
+    src: tailscale-watchdog.py
+    dest: /usr/local/sbin/tailscale-watchdog
+    mode: "0755"
+
+- name: Install tailscale watchdog units
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "/etc/systemd/system/{{ item }}"
+    mode: "0644"
+  loop:
+    - tailscale-watchdog.service
+    - tailscale-watchdog.timer
+  register: tailscale_watchdog_units
+
+- name: Enable tailscale watchdog timer
+  ansible.builtin.systemd_service:
+    name: tailscale-watchdog.timer
+    enabled: true
+    state: started
+    daemon_reload: "{{ tailscale_watchdog_units is changed }}"
+  ignore_errors: "{{ ansible_check_mode }}" # fresh host in --check: units not installed yet
