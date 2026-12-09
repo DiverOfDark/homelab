@@ -36,7 +36,7 @@ spec:
               command: ["/bin/sh", "-c"]
               args:
                 - apk add --no-cache curl > /dev/null 2>&1 &&
-                  curl -sL "https://github.com/getsops/sops/releases/download/v3.12.1/sops-v3.12.1.linux.amd64" -o /usr/local/bin/sops &&
+                  curl -sL "https://github.com/getsops/sops/releases/download/v3.13.3/sops-v3.13.3.linux.amd64" -o /usr/local/bin/sops &&
                   chmod +x /usr/local/bin/sops &&
                   sops --config /scripts/.sops.yaml --encrypt --output /shared/openbao-secrets.sops.json /shared/secrets.json
               volumeMounts:
