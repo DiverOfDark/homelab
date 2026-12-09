@@ -7,7 +7,7 @@ It is a multi-master Kubernetes cluster with high availability.
 | IP                                | Description                                                                                                                                                               |
 |-----------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | 192.168.178.0/23                  | 	Subnet coming from router                                                                                                                                                |
-| 192.168.178.1                     | 	Fritzbox router                                                                                                                                                          |
+| 192.168.178.1                     | 	Speedport 7 router                                                                                                                                                       |
 | 192.168.178.2 - 192.168.178.9     | 	*Reserved for unknown future usages*                                                                                                                                     |
 | 192.168.178.10 - 192.168.178.19   | 	Kubernetes nodes. I doubt I’ll ever have more than 10 physical k8s nodes at home                                                                                         |
 | 192.168.178.20                    | 	Voron 2.4r2 3d-printer                                                                                                                                                   |
