@@ -1,0 +1,8 @@
+# Managed by ansible (roles/tailscale).
+[Unit]
+Description=Restart tailscaled when it is stuck without a headscale netmap
+After=tailscaled.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/tailscale-watchdog
