@@ -63,7 +63,7 @@ spec:
             repo: https://github.com/DiverOfDark/appbahn-dev
             scaleSet: appbahn-dev
             profile: dind-sidecar
-            maxRunners: 2
+            maxRunners: 3
 
           # One runner at a time: each card's build is a 10 GB+ CUDA image on asgard's SATA SSD,
           # which it shares with etcd. The matrix runs serially rather than tripling the I/O.
