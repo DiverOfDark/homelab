@@ -18,6 +18,7 @@
   },
   "packageRules": [
     {
+      "description": "One PR per Kubernetes version: talos/talconfig.yaml tracks kube-apiserver, the tuppr plan (k3s-userapps/system-upgrade/upgrades.yaml) tracks siderolabs/kubelet. Different depNames would otherwise give two PRs for the same bump.",
       "groupName": "kubernetes",
       "groupSlug": "kubernetes",
       "matchDatasources": [
@@ -27,7 +28,8 @@
         "registry.k8s.io/kube-scheduler**",
         "registry.k8s.io/kube-proxy**",
         "registry.k8s.io/kube-controller-manager**",
-        "registry.k8s.io/kube-apiserver**"
+        "registry.k8s.io/kube-apiserver**",
+        "ghcr.io/siderolabs/kubelet**"
       ]
     },
     {
