@@ -3,7 +3,7 @@
 # at a missing NAR or reference. See the docstring in the script below.
 #
 # appbahn CI pushes 10-30 GiB/day into this bucket, hence the size cap and the
-# 6-hourly schedule. DRY_RUN=true only logs what would be deleted.
+# 6-hourly schedule (7 days ~ 90 GiB today; the cap is a safety net). DRY_RUN=true only logs what would be deleted.
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -237,8 +237,8 @@ spec:
               env:
                 - {name: RCLONE, value: /tools/rclone}
                 - {name: REMOTE, value: "nix:nix-cache"}
-                - {name: KEEP_DAYS, value: "3"}
-                - {name: MAX_GIB, value: "60"}
+                - {name: KEEP_DAYS, value: "7"}
+                - {name: MAX_GIB, value: "150"}
                 - {name: GRACE_HOURS, value: "6"}
                 - {name: DRY_RUN, value: "false"}
                 - {name: HOME, value: /tmp}
