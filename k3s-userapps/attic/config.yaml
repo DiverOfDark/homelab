@@ -23,12 +23,16 @@ data:
     bucket = "attic"
     endpoint = "http://rook-ceph-rgw-ceph-objectstore.rook-ceph.svc.cluster.local"
 
-    # Upstream defaults. Changing them later hurts dedup until chunks turn over.
+    # Every chunk is one S3 object, written with its own PUT. Upstream's 64 KiB
+    # average made an 800 MiB NAR ~14k sequential PUTs to RGW (~3 MiB/s), and
+    # parallel big uploads from appbahn-dev CI timed out. 1 MiB chunks: ~16x fewer
+    # PUTs, still fine-grained enough to dedup near-identical archives. Changing
+    # these again only costs dedup until old chunks are collected.
     [chunking]
-    nar-size-threshold = 65536
-    min-size = 16384
-    avg-size = 65536
-    max-size = 262144
+    nar-size-threshold = 1048576
+    min-size = 262144
+    avg-size = 1048576
+    max-size = 4194304
 
     [compression]
     type = "zstd"
