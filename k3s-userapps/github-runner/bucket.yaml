@@ -5,3 +5,29 @@ metadata:
 spec:
   bucketName: nix-cache
   storageClassName: ceph-bucket
+  additionalConfig:
+    # Expire objects 30 days after upload. `nix copy` skips paths that already
+    # have a .narinfo, so a still-used path just gets re-uploaded on the next
+    # CI run after it expires. nix-cache-info is recreated by the next
+    # `nix copy --to`. Rules must be sorted by ID (Rook idempotency).
+    bucketLifecycle: |
+      {
+        "Rules": [
+          {
+            "ID": "AbortIncompleteMultipartUploads",
+            "Status": "Enabled",
+            "Prefix": "",
+            "AbortIncompleteMultipartUpload": {
+              "DaysAfterInitiation": 1
+            }
+          },
+          {
+            "ID": "ExpireAfter30Days",
+            "Status": "Enabled",
+            "Prefix": "",
+            "Expiration": {
+              "Days": 30
+            }
+          }
+        ]
+      }
