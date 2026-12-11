@@ -82,6 +82,13 @@ spec:
               name: cnpg-backup-yggdrasil-creds
               creationPolicy: Owner
               deletionPolicy: Retain
+              # Any template stops ESO copying this ExternalSecret's labels
+              # (Kyverno's generate.kyverno.io/* labels) onto the Secret:
+              # Kyverno >= 1.20's protect-generation-labels webhook denies
+              # anyone but Kyverno setting them, which broke every sync since
+              # 2026-11-28. Without template.data the fetched keys pass through.
+              template:
+                type: Opaque
             data:
               - secretKey: ACCESS_KEY_ID
                 remoteRef:
@@ -161,6 +168,8 @@ spec:
               name: cnpg-backup-bunny-creds
               creationPolicy: Owner
               deletionPolicy: Retain
+              template:
+                type: Opaque  # see cnpg-backup-yggdrasil-creds
             data:
               - secretKey: ACCESS_KEY_ID
                 remoteRef:
