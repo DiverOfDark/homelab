@@ -18,7 +18,7 @@ env:
   # serves with the cache's key, so require-sigs stays on.
   ATTIC_ENDPOINT: "http://attic.attic.svc.cluster.local/"
   ATTIC_CACHE: ci
-  ATTIC_PUBLIC_KEY: "@ATTIC_PUBLIC_KEY@"
+  ATTIC_PUBLIC_KEY: "ci:WkpSPTm9+1KJOjofiYz+s5PeEgivdu0gdJSG5loAy4M="
 
 jobs:
   validate:
