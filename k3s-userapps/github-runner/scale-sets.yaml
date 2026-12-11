@@ -57,7 +57,7 @@ spec:
             maxRunners: 4
 
           # The job installs Nix and runs `nix build` / `nix run`; build outputs come from the
-          # nix-cache bucket, so nothing needs to survive between jobs. Each job starts its own
+          # binary cache, so nothing needs to survive between jobs. Each job starts its own
           # k3s cluster for e2e, in a daemon no other job shares.
           - app: github-runner-appbahn-dev
             repo: https://github.com/DiverOfDark/appbahn-dev
