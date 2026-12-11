@@ -1,0 +1,43 @@
+# atticd configuration. Secrets come from the environment:
+# ATTIC_SERVER_DATABASE_URL (CNPG), ATTIC_SERVER_TOKEN_RS256_SECRET_BASE64
+# (attic-jwt) and AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY (the attic OBC).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: attic-config
+  namespace: attic
+data:
+  server.toml: |
+    listen = "[::]:8080"
+
+    # Only reachable inside the cluster (CI runners). Clients get this URL
+    # from `attic use` as the substituter.
+    api-endpoint = "http://attic.attic.svc.cluster.local/"
+
+    [database]
+    heartbeat = true
+
+    [storage]
+    type = "s3"
+    region = "us-east-1"
+    bucket = "attic"
+    endpoint = "http://rook-ceph-rgw-ceph-objectstore.rook-ceph.svc.cluster.local"
+
+    # Upstream defaults. Changing them later hurts dedup until chunks turn over.
+    [chunking]
+    nar-size-threshold = 65536
+    min-size = 16384
+    avg-size = 65536
+    max-size = 262144
+
+    [compression]
+    type = "zstd"
+
+    # Retention counts from the last time a path was pulled or pushed, so
+    # paths CI keeps using are never collected. Per-cache override:
+    # `attic cache configure <cache> --retention-period ...`.
+    [garbage-collection]
+    interval = "6 hours"
+    default-retention-period = "7 days"
+
+    [jwt]
