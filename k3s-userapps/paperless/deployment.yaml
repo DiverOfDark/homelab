@@ -26,7 +26,7 @@ spec:
         # Pinned by digest: with a bare `redis:8` each node keeps whatever it
         # pulled first, and an older Redis cannot load a dump written by a newer
         # one ("Can't handle RDB format version 15", 2026-11-15).
-        - image: 'docker.io/library/redis:8@sha256:388ac71aef2483ab383a2efe3dfc8bbb1f746339e5239382969b35070b73d00b'
+        - image: 'docker.io/library/redis:8@sha256:e490f9a6ba3361161b216cfd6f2fc4126c6e41d63b4c3611fb36dd3f14757030'
           name: redis
           ports:
             - containerPort: 6379
