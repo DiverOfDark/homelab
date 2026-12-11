@@ -14,7 +14,11 @@ permissions:
   contents: read
 
 env:
-  NIX_CACHE_S3: "s3://nix-cache?endpoint=rook-ceph-rgw-ceph-objectstore.rook-ceph.svc.cluster.local&scheme=http&region=us-east-1"
+  # Attic binary cache (k3s-userapps/attic), in-cluster only. It signs every path it
+  # serves with the cache's key, so require-sigs stays on.
+  ATTIC_ENDPOINT: "http://attic.attic.svc.cluster.local/"
+  ATTIC_CACHE: ci
+  ATTIC_PUBLIC_KEY: "ci:WkpSPTm9+1KJOjofiYz+s5PeEgivdu0gdJSG5loAy4M="
 
 jobs:
   validate:
@@ -24,35 +28,26 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-      - name: Fetch nix cache S3 credentials
-        id: cache
-        continue-on-error: true
-        run: |
-          set -eu
-          TOKEN=$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)
-          NS=$(cat /var/run/secrets/kubernetes.io/serviceaccount/namespace)
-          RESP=$(curl -sf -k \
-            -H "Authorization: Bearer $TOKEN" \
-            "https://kubernetes.default.svc/api/v1/namespaces/$NS/secrets/nix-cache")
-          decode() { echo "$RESP" | python3 -c "import sys,json,base64; print(base64.b64decode(json.load(sys.stdin)['data']['$1']).decode())"; }
-          echo "::add-mask::$(decode AWS_ACCESS_KEY_ID)"
-          echo "::add-mask::$(decode AWS_SECRET_ACCESS_KEY)"
-          echo "AWS_ACCESS_KEY_ID=$(decode AWS_ACCESS_KEY_ID)" >> "$GITHUB_ENV"
-          echo "AWS_SECRET_ACCESS_KEY=$(decode AWS_SECRET_ACCESS_KEY)" >> "$GITHUB_ENV"
       - uses: DeterminateSystems/determinate-nix-action@v3.24.3
-      - name: Configure Nix S3 cache
-        if: steps.cache.outcome == 'success'
+      # ATTIC_TOKEN (pull + push) is in the job pod's environment (hook-extension.yaml).
+      - name: Configure attic cache
         run: |
+          [ -n "${ATTIC_TOKEN:-}" ] || { echo "::warning::no ATTIC_TOKEN: building without the cache"; exit 0; }
+          echo "::add-mask::$ATTIC_TOKEN"
+          host=$(echo "$ATTIC_ENDPOINT" | sed -E 's#^https?://([^/:]+).*#\1#')
+          printf 'machine %s\npassword %s\n' "$host" "$ATTIC_TOKEN" > /etc/nix/netrc
+          chmod 600 /etc/nix/netrc
           cat >> /etc/nix/nix.conf <<EOF
-          extra-substituters = $NIX_CACHE_S3
-          require-sigs = false
+          extra-substituters = ${ATTIC_ENDPOINT}${ATTIC_CACHE}
+          extra-trusted-public-keys = $ATTIC_PUBLIC_KEY
+          netrc-file = /etc/nix/netrc
           EOF
-      - name: Build dev shell and push to S3 cache
-        run: |
-          nix build .#devShells.x86_64-linux.default --no-link
-          if [ "${{ steps.cache.outcome }}" = "success" ]; then
-            nix copy --to "$NIX_CACHE_S3" .#devShells.x86_64-linux.default
-          fi
+          nix build --inputs-from . nixpkgs#attic-client --out-link /tmp/attic-client
+          /tmp/attic-client/bin/attic login homelab "$ATTIC_ENDPOINT" "$ATTIC_TOKEN"
+          # Everything the job adds to the store after this point gets pushed at the end.
+          nix path-info --all | sort > /tmp/store-before
+      - name: Build dev shell
+        run: nix build .#devShells.x86_64-linux.default --no-link
       - name: Generate and validate configs
         env:
           BAO_TOKEN: ${{ secrets.OPENBAO_TOKEN }}
@@ -70,6 +65,17 @@ jobs:
             git checkout -- tfstate.sops 2>/dev/null || true
             popd
           '
+      # Pushes every store path the job added, also after a failed step. Attic skips
+      # what it already has and what cache.nixos.org serves, so only our own builds
+      # are uploaded. A failed push only costs a later run a rebuild.
+      - name: Push new store paths to attic
+        if: always()
+        run: |
+          [ -f /tmp/store-before ] || exit 0
+          nix path-info --all | sort | comm -13 /tmp/store-before - | grep -v '\.drv$' > /tmp/store-new || true
+          echo "$(wc -l < /tmp/store-new) new store paths"
+          xargs -r -a /tmp/store-new /tmp/attic-client/bin/attic push "homelab:$ATTIC_CACHE" \
+            || echo "::warning::attic push failed"
 
   apply:
     name: Apply
@@ -86,35 +92,26 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-      - name: Fetch nix cache S3 credentials
-        id: cache
-        continue-on-error: true
-        run: |
-          set -eu
-          TOKEN=$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)
-          NS=$(cat /var/run/secrets/kubernetes.io/serviceaccount/namespace)
-          RESP=$(curl -sf -k \
-            -H "Authorization: Bearer $TOKEN" \
-            "https://kubernetes.default.svc/api/v1/namespaces/$NS/secrets/nix-cache")
-          decode() { echo "$RESP" | python3 -c "import sys,json,base64; print(base64.b64decode(json.load(sys.stdin)['data']['$1']).decode())"; }
-          echo "::add-mask::$(decode AWS_ACCESS_KEY_ID)"
-          echo "::add-mask::$(decode AWS_SECRET_ACCESS_KEY)"
-          echo "AWS_ACCESS_KEY_ID=$(decode AWS_ACCESS_KEY_ID)" >> "$GITHUB_ENV"
-          echo "AWS_SECRET_ACCESS_KEY=$(decode AWS_SECRET_ACCESS_KEY)" >> "$GITHUB_ENV"
       - uses: DeterminateSystems/determinate-nix-action@v3.24.3
-      - name: Configure Nix S3 cache
-        if: steps.cache.outcome == 'success'
+      # ATTIC_TOKEN (pull + push) is in the job pod's environment (hook-extension.yaml).
+      - name: Configure attic cache
         run: |
+          [ -n "${ATTIC_TOKEN:-}" ] || { echo "::warning::no ATTIC_TOKEN: building without the cache"; exit 0; }
+          echo "::add-mask::$ATTIC_TOKEN"
+          host=$(echo "$ATTIC_ENDPOINT" | sed -E 's#^https?://([^/:]+).*#\1#')
+          printf 'machine %s\npassword %s\n' "$host" "$ATTIC_TOKEN" > /etc/nix/netrc
+          chmod 600 /etc/nix/netrc
           cat >> /etc/nix/nix.conf <<EOF
-          extra-substituters = $NIX_CACHE_S3
-          require-sigs = false
+          extra-substituters = ${ATTIC_ENDPOINT}${ATTIC_CACHE}
+          extra-trusted-public-keys = $ATTIC_PUBLIC_KEY
+          netrc-file = /etc/nix/netrc
           EOF
-      - name: Build dev shell and push to S3 cache
-        run: |
-          nix build .#devShells.x86_64-linux.default --no-link
-          if [ "${{ steps.cache.outcome }}" = "success" ]; then
-            nix copy --to "$NIX_CACHE_S3" .#devShells.x86_64-linux.default
-          fi
+          nix build --inputs-from . nixpkgs#attic-client --out-link /tmp/attic-client
+          /tmp/attic-client/bin/attic login homelab "$ATTIC_ENDPOINT" "$ATTIC_TOKEN"
+          # Everything the job adds to the store after this point gets pushed at the end.
+          nix path-info --all | sort > /tmp/store-before
+      - name: Build dev shell
+        run: nix build .#devShells.x86_64-linux.default --no-link
       - name: Apply configs
         env:
           BAO_TOKEN: ${{ secrets.OPENBAO_TOKEN }}
@@ -130,3 +127,14 @@ jobs:
             task --yes apply -- -auto-approve
             popd
           '
+      # Pushes every store path the job added, also after a failed step. Attic skips
+      # what it already has and what cache.nixos.org serves, so only our own builds
+      # are uploaded. A failed push only costs a later run a rebuild.
+      - name: Push new store paths to attic
+        if: always()
+        run: |
+          [ -f /tmp/store-before ] || exit 0
+          nix path-info --all | sort | comm -13 /tmp/store-before - | grep -v '\.drv$' > /tmp/store-new || true
+          echo "$(wc -l < /tmp/store-new) new store paths"
+          xargs -r -a /tmp/store-new /tmp/attic-client/bin/attic push "homelab:$ATTIC_CACHE" \
+            || echo "::warning::attic push failed"

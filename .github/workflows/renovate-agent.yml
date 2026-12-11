@@ -31,7 +31,9 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  NIX_CACHE_S3: "s3://nix-cache?endpoint=rook-ceph-rgw-ceph-objectstore.rook-ceph.svc.cluster.local&scheme=http&region=us-east-1"
+  ATTIC_ENDPOINT: "http://attic.attic.svc.cluster.local/"
+  ATTIC_CACHE: ci
+  ATTIC_PUBLIC_KEY: "ci:WkpSPTm9+1KJOjofiYz+s5PeEgivdu0gdJSG5loAy4M="
 
 jobs:
   triage:
@@ -59,14 +61,20 @@ jobs:
           persist-credentials: false
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - uses: DeterminateSystems/determinate-nix-action@v3.24.3
-      # AWS_* for the cache are in the job pod's environment (hook template in
+      # ATTIC_TOKEN (pull-only) is in the job pod's environment (hook template in
       # renovate-agent.yaml). Read-only use: the Homelab CI/CD validate job keeps the
       # cache filled with master's dev shell.
-      - name: Configure Nix S3 cache
+      - name: Configure attic cache
         run: |
+          [ -n "${ATTIC_TOKEN:-}" ] || { echo "::warning::no ATTIC_TOKEN: building without the cache"; exit 0; }
+          echo "::add-mask::$ATTIC_TOKEN"
+          host=$(echo "$ATTIC_ENDPOINT" | sed -E 's#^https?://([^/:]+).*#\1#')
+          printf 'machine %s\npassword %s\n' "$host" "$ATTIC_TOKEN" > /etc/nix/netrc
+          chmod 600 /etc/nix/netrc
           cat >> /etc/nix/nix.conf <<EOF
-          extra-substituters = $NIX_CACHE_S3
-          require-sigs = false
+          extra-substituters = ${ATTIC_ENDPOINT}${ATTIC_CACHE}
+          extra-trusted-public-keys = $ATTIC_PUBLIC_KEY
+          netrc-file = /etc/nix/netrc
           EOF
       - name: Triage, comment, merge
         env:
