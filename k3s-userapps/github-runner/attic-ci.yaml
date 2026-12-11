@@ -1,7 +1,7 @@
 # Tokens for the attic cache `ci` (k3s-userapps/attic), minted with atticadm and kept in
-# bao secret/attic. Both reach the job pods as ATTIC_TOKEN env through the hook templates:
+# bao secret/attic. Both reach the job pods as ATTIC_TOKEN env:
 # push_token for Homelab CI/CD (hook-extension.yaml), pull_token for the renovate agents
-# (renovate-agent.yaml).
+# (renovate-agent.yaml), push_token for appbahn-dev (values/scale-set-github-runner-appbahn-dev.yaml).
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
