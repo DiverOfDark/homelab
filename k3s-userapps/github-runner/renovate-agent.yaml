@@ -66,10 +66,9 @@ subjects:
 ---
 # Container-hook template for the `renovate-agent` scale set. Unlike hook-extension (the
 # Homelab CI/CD one) it sets no DOCKER_HOST: the agent has no business with shared-dind.
-# The nix cache credentials (to pull the dev shell from the cache: the S3 bucket's keys,
-# and the pull-only attic token while the workflows move to attic) come in as env from
-# the nix-cache and attic-ci Secrets, because the ServiceAccount cannot read Secrets
-# through the API the way the Homelab CI/CD jobs do. agent.py strips them from the model's environment.
+# The pull-only attic token (to pull the dev shell from the cache) comes in as env from
+# the attic-ci Secret, because the ServiceAccount cannot read Secrets through the API.
+# agent.py strips it from the model's environment.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -91,16 +90,6 @@ data:
       containers:
         - name: $job
           env:
-            - name: AWS_ACCESS_KEY_ID
-              valueFrom:
-                secretKeyRef:
-                  name: nix-cache
-                  key: AWS_ACCESS_KEY_ID
-            - name: AWS_SECRET_ACCESS_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: nix-cache
-                  key: AWS_SECRET_ACCESS_KEY
             - name: ATTIC_TOKEN
               valueFrom:
                 secretKeyRef:
