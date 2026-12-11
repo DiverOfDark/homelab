@@ -1,0 +1,21 @@
+# Attic's metadata: caches, store paths, NAR/chunk index. The chunks themselves
+# are in the attic bucket. Losing it only empties the cache.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: attic-pg
+  namespace: attic
+spec:
+  instances: 1
+  imageName: ghcr.io/cloudnative-pg/postgresql:17
+  storage:
+    size: 5Gi
+  monitoring:
+    enablePodMonitor: true
+  postgresql:
+    parameters:
+      max_slot_wal_keep_size: "2GB"
+  bootstrap:
+    initdb:
+      database: attic
+      owner: attic
