@@ -1,0 +1,263 @@
+# Closure-aware GC for the nix-cache bucket: keeps whole closures of recent
+# top-level outputs within a size budget, so no narinfo is ever left pointing
+# at a missing NAR or reference. See the docstring in the script below.
+#
+# appbahn CI pushes 10-30 GiB/day into this bucket, hence the size cap and the
+# 6-hourly schedule. DRY_RUN=true only logs what would be deleted.
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nix-cache-gc
+  namespace: github-runner
+data:
+  nix-cache-gc.py: |
+    #!/usr/bin/env python3
+    """Closure-aware garbage collection for the nix-cache S3 binary cache.
+
+    An S3 lifecycle rule deletes objects by upload time only, which leaves the
+    cache inconsistent: a .narinfo whose NAR is gone, or a path whose references
+    were deleted. This GC keeps whole closures instead:
+
+      roots   = narinfos that no other narinfo references (top-level outputs)
+      pinned  = every narinfo younger than GRACE_HOURS (protects in-flight
+                `nix copy` runs) + the newest root of every package name
+      keep    = closures of pinned roots, then closures of roots younger than
+                KEEP_DAYS, newest first, until the NARs they need reach MAX_GIB
+
+    Deletion order keeps the cache valid at every moment: first narinfos that are
+    not kept (a client then sees "not in cache" and substitutes elsewhere / builds),
+    then NARs that no remaining narinfo points to. Narinfos whose own NAR or a
+    reference is already missing are deleted too, so substituting any narinfo
+    left in the bucket also finds its whole closure.
+
+    Only *.narinfo, *.ls and nar/* are touched; nix-cache-info, e2e-results/ and
+    anything else in the bucket is left alone.
+
+    Env: RCLONE (binary), REMOTE (rclone remote:bucket), KEEP_DAYS, MAX_GIB,
+    GRACE_HOURS, MAX_DELETE_FRACTION, DRY_RUN=true|false.
+    """
+    import collections
+    import datetime as dt
+    import json
+    import os
+    import pathlib
+    import re
+    import subprocess
+    import sys
+    import tempfile
+
+    RCLONE = os.environ.get("RCLONE", "rclone")
+    REMOTE = os.environ["REMOTE"]
+    KEEP_DAYS = float(os.environ.get("KEEP_DAYS", "3"))
+    MAX_BYTES = float(os.environ.get("MAX_GIB", "60")) * 2**30
+    GRACE_HOURS = float(os.environ.get("GRACE_HOURS", "6"))
+    MAX_DELETE_FRACTION = float(os.environ.get("MAX_DELETE_FRACTION", "0.9"))
+    DRY_RUN = os.environ.get("DRY_RUN", "true") != "false"
+    COMMON = ["--use-server-modtime", "--fast-list", "--retries", "3"]
+
+
+    def rclone(*args, **kw):
+        return subprocess.run([RCLONE, *args, *COMMON], check=True, **kw)
+
+
+    def gib(n):
+        return f"{n / 2**30:.1f} GiB"
+
+
+    def main():
+        now = dt.datetime.now(dt.timezone.utc)
+        listing = json.loads(rclone("lsjson", "-R", "--files-only", REMOTE,
+                                    capture_output=True, text=True).stdout)
+        objs = {o["Path"]: (o["Size"], dt.datetime.fromisoformat(o["ModTime"].replace("Z", "+00:00")))
+                for o in listing}
+        age_h = {k: (now - t).total_seconds() / 3600 for k, (_, t) in objs.items()}
+
+        tmp = pathlib.Path(tempfile.mkdtemp())
+        rclone("copy", REMOTE, str(tmp), "--include", "/*.narinfo", "--transfers", "32",
+               "--checkers", "32")
+
+        info = {}  # store hash -> {url, refs, name}
+        for f in tmp.glob("*.narinfo"):
+            h = f.name[:-len(".narinfo")]
+            if f.name not in objs:
+                continue  # uploaded after the listing: ignore this run
+            d = dict(l.split(": ", 1) for l in f.read_text().splitlines() if ": " in l)
+            base = d["StorePath"].rsplit("/", 1)[-1]
+            info[h] = {
+                "url": d["URL"],
+                "refs": [r.split("-", 1)[0] for r in d.get("References", "").split()
+                         if r.split("-", 1)[0] != h],
+                "name": re.sub(r"^[0-9a-z]{32}-", "", base),
+                "age": age_h[f.name],
+            }
+        if not info:
+            sys.exit("no narinfos found, refusing to run")
+
+        # Narinfos whose closure is already broken (NAR or a reference missing).
+        broken, changed = set(), True
+        while changed:
+            changed = False
+            for h, i in info.items():
+                if h in broken:
+                    continue
+                if i["url"] not in objs or any(r not in info or r in broken for r in i["refs"]):
+                    broken.add(h)
+                    changed = True
+
+        referenced = {r for i in info.values() for r in i["refs"]}
+        roots = sorted((h for h in info if h not in referenced and h not in broken),
+                       key=lambda h: info[h]["age"])  # newest first
+
+        keep, nars, size = set(), set(), 0
+
+        def add_closure(root):
+            nonlocal size
+            stack, new = [root], []
+            while stack:
+                h = stack.pop()
+                if h in keep or h in new:
+                    continue
+                new.append(h)
+                stack.extend(info[h]["refs"])
+            keep.update(new)
+            for h in new:
+                url = info[h]["url"]
+                if url not in nars:
+                    nars.add(url)
+                    size += objs[url][0]
+
+        newest_per_name = {}
+        for r in roots:
+            newest_per_name.setdefault(info[r]["name"], r)
+        for h, i in info.items():  # grace: never touch anything fresh, broken or not
+            if i["age"] < GRACE_HOURS:
+                keep.add(h)
+                if i["url"] in objs and i["url"] not in nars:
+                    nars.add(i["url"])
+                    size += objs[i["url"]][0]
+        for h in [h for h in keep if h not in broken]:
+            add_closure(h)
+        for r in newest_per_name.values():
+            add_closure(r)
+        pinned = size
+        for r in roots:
+            if info[r]["age"] >= KEEP_DAYS * 24 or r in keep:
+                continue
+            before = (set(keep), set(nars), size)
+            add_closure(r)
+            if size > MAX_BYTES:  # over budget: undo, older roots won't fit either
+                keep, nars, size = before
+                break
+
+        del_narinfo = sorted(f"{h}.narinfo" for h in info if h not in keep)
+        del_ls = sorted(f"{h}.ls" for h in info if h not in keep and f"{h}.ls" in objs)
+        del_nar = sorted(k for k in objs if k.startswith("nar/") and k not in nars
+                         and age_h[k] >= GRACE_HOURS)
+        total_nar = sum(s for k, (s, _) in objs.items() if k.startswith("nar/"))
+        freed = sum(objs[k][0] for k in del_nar)
+
+        print(f"narinfos {len(info)} (roots {len(roots)}, broken {len(broken)}), "
+              f"NARs {gib(total_nar)}; pinned {gib(pinned)}, keeping {len(keep)} narinfos / "
+              f"{gib(size)}; deleting {len(del_narinfo)} narinfos, {len(del_nar)} NARs "
+              f"({gib(freed)})")
+        for k in sorted(set(info) - keep, key=lambda h: info[h]["age"])[:20]:
+            print(f"  drop {info[k]['age'] / 24:5.1f}d {info[k]['name']}")
+
+        if len(del_narinfo) > MAX_DELETE_FRACTION * len(info):
+            sys.exit(f"would delete {len(del_narinfo)}/{len(info)} narinfos "
+                     f"(> MAX_DELETE_FRACTION={MAX_DELETE_FRACTION}), refusing")
+        if DRY_RUN:
+            print("DRY_RUN: nothing deleted")
+            return
+
+        # narinfos (and their listings) first, so no narinfo ever points at a deleted NAR
+        for batch in (del_narinfo + del_ls, del_nar):
+            if not batch:
+                continue
+            lst = tmp / "delete.txt"
+            lst.write_text("".join(k + "\n" for k in batch))
+            rclone("delete", REMOTE, "--files-from-raw", str(lst), "--no-traverse",
+                   "--checkers", "32")
+        print("done")
+
+
+    if __name__ == "__main__":
+        main()
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: nix-cache-gc
+  namespace: github-runner
+spec:
+  schedule: "17 */6 * * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 3
+  startingDeadlineSeconds: 3600
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 3600
+      template:
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          volumes:
+            - name: tools
+              emptyDir: {}
+            - name: tmp
+              emptyDir: {}
+            - name: script
+              configMap:
+                name: nix-cache-gc
+          initContainers:
+            # python:alpine has no rclone; borrow the static binary.
+            - name: rclone-bin
+              image: rclone/rclone:1.76.0
+              command: ["cp", "/usr/local/bin/rclone", "/tools/rclone"]
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: ["ALL"]}
+              volumeMounts:
+                - {name: tools, mountPath: /tools}
+          containers:
+            - name: gc
+              image: python:3.15.3-alpine3.25
+              command: ["python3", "-I", "/script/nix-cache-gc.py"]
+              env:
+                - {name: RCLONE, value: /tools/rclone}
+                - {name: REMOTE, value: "nix:nix-cache"}
+                - {name: KEEP_DAYS, value: "3"}
+                - {name: MAX_GIB, value: "60"}
+                - {name: GRACE_HOURS, value: "6"}
+                - {name: DRY_RUN, value: "false"}
+                - {name: HOME, value: /tmp}
+                - {name: RCLONE_CONFIG, value: /dev/null}
+                - {name: RCLONE_CONFIG_NIX_TYPE, value: s3}
+                - {name: RCLONE_CONFIG_NIX_PROVIDER, value: Ceph}
+                - {name: RCLONE_CONFIG_NIX_ENDPOINT, value: "http://rook-ceph-rgw-ceph-objectstore.rook-ceph.svc"}
+                - name: RCLONE_CONFIG_NIX_ACCESS_KEY_ID
+                  valueFrom: {secretKeyRef: {name: nix-cache, key: AWS_ACCESS_KEY_ID}}
+                - name: RCLONE_CONFIG_NIX_SECRET_ACCESS_KEY
+                  valueFrom: {secretKeyRef: {name: nix-cache, key: AWS_SECRET_ACCESS_KEY}}
+              resources:
+                requests: {cpu: 100m, memory: 128Mi}
+                limits: {memory: 512Mi}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: ["ALL"]}
+              volumeMounts:
+                - {name: tools, mountPath: /tools}
+                - {name: tmp, mountPath: /tmp}
+                - {name: script, mountPath: /script}

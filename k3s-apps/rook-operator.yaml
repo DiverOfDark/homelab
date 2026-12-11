@@ -30,7 +30,7 @@ spec:
       helm:
         valuesObject:
          allowLoopDevices: true
-         # bucketLifecycle lets OBCs carry S3 lifecycle rules (nix-cache expiry).
+         # bucketLifecycle lets OBCs carry S3 lifecycle rules (nix-cache multipart cleanup).
          obcAllowAdditionalConfigFields: "maxObjects,maxSize,bucketLifecycle"
          # Rook 1.20 no longer deploys the CSI drivers: driver settings
          # (resources, replicas, csi-addons sidecars) live in the
