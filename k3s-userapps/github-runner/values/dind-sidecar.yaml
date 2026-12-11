@@ -61,6 +61,13 @@ template:
             value: unix:///var/run/docker.sock
           - name: RUNNER_WAIT_FOR_DOCKER_IN_SECONDS
             value: "120"
+          # Attic cache token (pull + push) for Nix jobs (appbahn-dev), see k3s-userapps/attic.
+          # Runner env, so workflows pass no secret for it; gitimage's runners get it too.
+          - name: ATTIC_TOKEN
+            valueFrom:
+              secretKeyRef:
+                name: attic-ci
+                key: push_token
         resources:
           requests:
             cpu: 500m
