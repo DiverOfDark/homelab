@@ -27,6 +27,9 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/name: attic
+      annotations:
+        # atticd reads server.toml only at start: bump on every attic-config change.
+        attic/config-revision: "2"
     spec:
       automountServiceAccountToken: false
       securityContext:
