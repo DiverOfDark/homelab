@@ -66,6 +66,8 @@ jobs:
       # cache filled with master's dev shell.
       - name: Configure attic cache
         run: |
+          [ -n "${ATTIC_TOKEN:-}" ] || { echo "::warning::no ATTIC_TOKEN: building without the cache"; exit 0; }
+          echo "::add-mask::$ATTIC_TOKEN"
           host=$(echo "$ATTIC_ENDPOINT" | sed -E 's#^https?://([^/:]+).*#\1#')
           printf 'machine %s\npassword %s\n' "$host" "$ATTIC_TOKEN" > /etc/nix/netrc
           chmod 600 /etc/nix/netrc

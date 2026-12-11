@@ -28,23 +28,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-      - name: Fetch attic token
-        id: cache
-        continue-on-error: true
-        run: |
-          set -eu
-          TOKEN=$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)
-          NS=$(cat /var/run/secrets/kubernetes.io/serviceaccount/namespace)
-          RESP=$(curl -sf -k \
-            -H "Authorization: Bearer $TOKEN" \
-            "https://kubernetes.default.svc/api/v1/namespaces/$NS/secrets/attic-ci")
-          T=$(echo "$RESP" | python3 -c "import sys,json,base64; print(base64.b64decode(json.load(sys.stdin)['data']['push_token']).decode())")
-          echo "::add-mask::$T"
-          echo "ATTIC_TOKEN=$T" >> "$GITHUB_ENV"
       - uses: DeterminateSystems/determinate-nix-action@v3.24.3
+      # ATTIC_TOKEN (pull + push) is in the job pod's environment (hook-extension.yaml).
       - name: Configure attic cache
-        if: steps.cache.outcome == 'success'
         run: |
+          [ -n "${ATTIC_TOKEN:-}" ] || { echo "::warning::no ATTIC_TOKEN: building without the cache"; exit 0; }
+          echo "::add-mask::$ATTIC_TOKEN"
           host=$(echo "$ATTIC_ENDPOINT" | sed -E 's#^https?://([^/:]+).*#\1#')
           printf 'machine %s\npassword %s\n' "$host" "$ATTIC_TOKEN" > /etc/nix/netrc
           chmod 600 /etc/nix/netrc
@@ -56,7 +45,7 @@ jobs:
       - name: Build dev shell and push to attic
         run: |
           out=$(nix build .#devShells.x86_64-linux.default --no-link --print-out-paths)
-          if [ "${{ steps.cache.outcome }}" = "success" ]; then
+          if [ -n "${ATTIC_TOKEN:-}" ]; then
             attic() { nix run --inputs-from . nixpkgs#attic-client -- "$@"; }
             attic login homelab "$ATTIC_ENDPOINT" "$ATTIC_TOKEN"
             # Skips paths already in the cache or on cache.nixos.org. A failed push
@@ -96,23 +85,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-      - name: Fetch attic token
-        id: cache
-        continue-on-error: true
-        run: |
-          set -eu
-          TOKEN=$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)
-          NS=$(cat /var/run/secrets/kubernetes.io/serviceaccount/namespace)
-          RESP=$(curl -sf -k \
-            -H "Authorization: Bearer $TOKEN" \
-            "https://kubernetes.default.svc/api/v1/namespaces/$NS/secrets/attic-ci")
-          T=$(echo "$RESP" | python3 -c "import sys,json,base64; print(base64.b64decode(json.load(sys.stdin)['data']['push_token']).decode())")
-          echo "::add-mask::$T"
-          echo "ATTIC_TOKEN=$T" >> "$GITHUB_ENV"
       - uses: DeterminateSystems/determinate-nix-action@v3.24.3
+      # ATTIC_TOKEN (pull + push) is in the job pod's environment (hook-extension.yaml).
       - name: Configure attic cache
-        if: steps.cache.outcome == 'success'
         run: |
+          [ -n "${ATTIC_TOKEN:-}" ] || { echo "::warning::no ATTIC_TOKEN: building without the cache"; exit 0; }
+          echo "::add-mask::$ATTIC_TOKEN"
           host=$(echo "$ATTIC_ENDPOINT" | sed -E 's#^https?://([^/:]+).*#\1#')
           printf 'machine %s\npassword %s\n' "$host" "$ATTIC_TOKEN" > /etc/nix/netrc
           chmod 600 /etc/nix/netrc
@@ -124,7 +102,7 @@ jobs:
       - name: Build dev shell and push to attic
         run: |
           out=$(nix build .#devShells.x86_64-linux.default --no-link --print-out-paths)
-          if [ "${{ steps.cache.outcome }}" = "success" ]; then
+          if [ -n "${ATTIC_TOKEN:-}" ]; then
             attic() { nix run --inputs-from . nixpkgs#attic-client -- "$@"; }
             attic login homelab "$ATTIC_ENDPOINT" "$ATTIC_TOKEN"
             # Skips paths already in the cache or on cache.nixos.org. A failed push
