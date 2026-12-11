@@ -14,7 +14,11 @@ permissions:
   contents: read
 
 env:
-  NIX_CACHE_S3: "s3://nix-cache?endpoint=rook-ceph-rgw-ceph-objectstore.rook-ceph.svc.cluster.local&scheme=http&region=us-east-1"
+  # Attic binary cache (k3s-userapps/attic), in-cluster only. It signs every path it
+  # serves with the cache's key, so require-sigs stays on.
+  ATTIC_ENDPOINT: "http://attic.attic.svc.cluster.local/"
+  ATTIC_CACHE: ci
+  ATTIC_PUBLIC_KEY: "@ATTIC_PUBLIC_KEY@"
 
 jobs:
   validate:
@@ -24,7 +28,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-      - name: Fetch nix cache S3 credentials
+      - name: Fetch attic token
         id: cache
         continue-on-error: true
         run: |
@@ -33,25 +37,31 @@ jobs:
           NS=$(cat /var/run/secrets/kubernetes.io/serviceaccount/namespace)
           RESP=$(curl -sf -k \
             -H "Authorization: Bearer $TOKEN" \
-            "https://kubernetes.default.svc/api/v1/namespaces/$NS/secrets/nix-cache")
-          decode() { echo "$RESP" | python3 -c "import sys,json,base64; print(base64.b64decode(json.load(sys.stdin)['data']['$1']).decode())"; }
-          echo "::add-mask::$(decode AWS_ACCESS_KEY_ID)"
-          echo "::add-mask::$(decode AWS_SECRET_ACCESS_KEY)"
-          echo "AWS_ACCESS_KEY_ID=$(decode AWS_ACCESS_KEY_ID)" >> "$GITHUB_ENV"
-          echo "AWS_SECRET_ACCESS_KEY=$(decode AWS_SECRET_ACCESS_KEY)" >> "$GITHUB_ENV"
+            "https://kubernetes.default.svc/api/v1/namespaces/$NS/secrets/attic-ci")
+          T=$(echo "$RESP" | python3 -c "import sys,json,base64; print(base64.b64decode(json.load(sys.stdin)['data']['push_token']).decode())")
+          echo "::add-mask::$T"
+          echo "ATTIC_TOKEN=$T" >> "$GITHUB_ENV"
       - uses: DeterminateSystems/determinate-nix-action@v3.24.3
-      - name: Configure Nix S3 cache
+      - name: Configure attic cache
         if: steps.cache.outcome == 'success'
         run: |
+          host=$(echo "$ATTIC_ENDPOINT" | sed -E 's#^https?://([^/:]+).*#\1#')
+          printf 'machine %s\npassword %s\n' "$host" "$ATTIC_TOKEN" > /etc/nix/netrc
+          chmod 600 /etc/nix/netrc
           cat >> /etc/nix/nix.conf <<EOF
-          extra-substituters = $NIX_CACHE_S3
-          require-sigs = false
+          extra-substituters = ${ATTIC_ENDPOINT}${ATTIC_CACHE}
+          extra-trusted-public-keys = $ATTIC_PUBLIC_KEY
+          netrc-file = /etc/nix/netrc
           EOF
-      - name: Build dev shell and push to S3 cache
+      - name: Build dev shell and push to attic
         run: |
-          nix build .#devShells.x86_64-linux.default --no-link
+          out=$(nix build .#devShells.x86_64-linux.default --no-link --print-out-paths)
           if [ "${{ steps.cache.outcome }}" = "success" ]; then
-            nix copy --to "$NIX_CACHE_S3" .#devShells.x86_64-linux.default
+            attic() { nix run --inputs-from . nixpkgs#attic-client -- "$@"; }
+            attic login homelab "$ATTIC_ENDPOINT" "$ATTIC_TOKEN"
+            # Skips paths already in the cache or on cache.nixos.org. A failed push
+            # only costs the next run a rebuild.
+            attic push "homelab:$ATTIC_CACHE" "$out" || echo "::warning::attic push failed"
           fi
       - name: Generate and validate configs
         env:
@@ -86,7 +96,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-      - name: Fetch nix cache S3 credentials
+      - name: Fetch attic token
         id: cache
         continue-on-error: true
         run: |
@@ -95,25 +105,31 @@ jobs:
           NS=$(cat /var/run/secrets/kubernetes.io/serviceaccount/namespace)
           RESP=$(curl -sf -k \
             -H "Authorization: Bearer $TOKEN" \
-            "https://kubernetes.default.svc/api/v1/namespaces/$NS/secrets/nix-cache")
-          decode() { echo "$RESP" | python3 -c "import sys,json,base64; print(base64.b64decode(json.load(sys.stdin)['data']['$1']).decode())"; }
-          echo "::add-mask::$(decode AWS_ACCESS_KEY_ID)"
-          echo "::add-mask::$(decode AWS_SECRET_ACCESS_KEY)"
-          echo "AWS_ACCESS_KEY_ID=$(decode AWS_ACCESS_KEY_ID)" >> "$GITHUB_ENV"
-          echo "AWS_SECRET_ACCESS_KEY=$(decode AWS_SECRET_ACCESS_KEY)" >> "$GITHUB_ENV"
+            "https://kubernetes.default.svc/api/v1/namespaces/$NS/secrets/attic-ci")
+          T=$(echo "$RESP" | python3 -c "import sys,json,base64; print(base64.b64decode(json.load(sys.stdin)['data']['push_token']).decode())")
+          echo "::add-mask::$T"
+          echo "ATTIC_TOKEN=$T" >> "$GITHUB_ENV"
       - uses: DeterminateSystems/determinate-nix-action@v3.24.3
-      - name: Configure Nix S3 cache
+      - name: Configure attic cache
         if: steps.cache.outcome == 'success'
         run: |
+          host=$(echo "$ATTIC_ENDPOINT" | sed -E 's#^https?://([^/:]+).*#\1#')
+          printf 'machine %s\npassword %s\n' "$host" "$ATTIC_TOKEN" > /etc/nix/netrc
+          chmod 600 /etc/nix/netrc
           cat >> /etc/nix/nix.conf <<EOF
-          extra-substituters = $NIX_CACHE_S3
-          require-sigs = false
+          extra-substituters = ${ATTIC_ENDPOINT}${ATTIC_CACHE}
+          extra-trusted-public-keys = $ATTIC_PUBLIC_KEY
+          netrc-file = /etc/nix/netrc
           EOF
-      - name: Build dev shell and push to S3 cache
+      - name: Build dev shell and push to attic
         run: |
-          nix build .#devShells.x86_64-linux.default --no-link
+          out=$(nix build .#devShells.x86_64-linux.default --no-link --print-out-paths)
           if [ "${{ steps.cache.outcome }}" = "success" ]; then
-            nix copy --to "$NIX_CACHE_S3" .#devShells.x86_64-linux.default
+            attic() { nix run --inputs-from . nixpkgs#attic-client -- "$@"; }
+            attic login homelab "$ATTIC_ENDPOINT" "$ATTIC_TOKEN"
+            # Skips paths already in the cache or on cache.nixos.org. A failed push
+            # only costs the next run a rebuild.
+            attic push "homelab:$ATTIC_CACHE" "$out" || echo "::warning::attic push failed"
           fi
       - name: Apply configs
         env:
