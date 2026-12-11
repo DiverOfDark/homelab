@@ -16,8 +16,6 @@
 # `runs-on:` label. Both must stay as they are for the existing entries: renaming either one
 # creates a new scale set next to the old one instead of replacing it.
 #
-# values/scale-set-<app>.yaml, if it exists, is layered on top of the profile for that one entry.
-#
 # Adding a repo: add an entry here and the repo's `runs-on: <scaleSet>`.
 apiVersion: argoproj.io/v1alpha1
 kind: ApplicationSet
@@ -59,8 +57,7 @@ spec:
             maxRunners: 4
 
           # The job installs Nix and runs `nix build` / `nix run`; build outputs come from the
-          # attic cache (token in the runner env, values/scale-set-github-runner-appbahn-dev.yaml),
-          # so nothing needs to survive between jobs. Each job starts its own
+          # nix-cache bucket, so nothing needs to survive between jobs. Each job starts its own
           # k3s cluster for e2e, in a daemon no other job shares.
           - app: github-runner-appbahn-dev
             repo: https://github.com/DiverOfDark/appbahn-dev
@@ -100,10 +97,6 @@ spec:
             valueFiles:
               - $values/k3s-userapps/github-runner/values/common.yaml
               - "$values/k3s-userapps/github-runner/values/{{ .profile }}.yaml"
-              # Optional per-scale-set overlay (values/scale-set-<app>.yaml), e.g. runner env
-              # only one repo gets. Missing for most entries, hence ignoreMissingValueFiles.
-              - "$values/k3s-userapps/github-runner/values/scale-set-{{ .app }}.yaml"
-            ignoreMissingValueFiles: true
             # A string, not valuesObject: the chart ignores maxRunners unless it is a number,
             # and templated valuesObject fields always come out as strings.
             values: |
