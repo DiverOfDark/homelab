@@ -42,16 +42,12 @@ jobs:
           extra-trusted-public-keys = $ATTIC_PUBLIC_KEY
           netrc-file = /etc/nix/netrc
           EOF
-      - name: Build dev shell and push to attic
-        run: |
-          out=$(nix build .#devShells.x86_64-linux.default --no-link --print-out-paths)
-          if [ -n "${ATTIC_TOKEN:-}" ]; then
-            attic() { nix run --inputs-from . nixpkgs#attic-client -- "$@"; }
-            attic login homelab "$ATTIC_ENDPOINT" "$ATTIC_TOKEN"
-            # Skips paths already in the cache or on cache.nixos.org. A failed push
-            # only costs the next run a rebuild.
-            attic push "homelab:$ATTIC_CACHE" "$out" || echo "::warning::attic push failed"
-          fi
+          nix build --inputs-from . nixpkgs#attic-client --out-link /tmp/attic-client
+          /tmp/attic-client/bin/attic login homelab "$ATTIC_ENDPOINT" "$ATTIC_TOKEN"
+          # Everything the job adds to the store after this point gets pushed at the end.
+          nix path-info --all | sort > /tmp/store-before
+      - name: Build dev shell
+        run: nix build .#devShells.x86_64-linux.default --no-link
       - name: Generate and validate configs
         env:
           BAO_TOKEN: ${{ secrets.OPENBAO_TOKEN }}
@@ -69,6 +65,17 @@ jobs:
             git checkout -- tfstate.sops 2>/dev/null || true
             popd
           '
+      # Pushes every store path the job added, also after a failed step. Attic skips
+      # what it already has and what cache.nixos.org serves, so only our own builds
+      # are uploaded. A failed push only costs a later run a rebuild.
+      - name: Push new store paths to attic
+        if: always()
+        run: |
+          [ -f /tmp/store-before ] || exit 0
+          nix path-info --all | sort | comm -13 /tmp/store-before - | grep -v '\.drv$' > /tmp/store-new || true
+          echo "$(wc -l < /tmp/store-new) new store paths"
+          xargs -r -a /tmp/store-new /tmp/attic-client/bin/attic push "homelab:$ATTIC_CACHE" \
+            || echo "::warning::attic push failed"
 
   apply:
     name: Apply
@@ -99,16 +106,12 @@ jobs:
           extra-trusted-public-keys = $ATTIC_PUBLIC_KEY
           netrc-file = /etc/nix/netrc
           EOF
-      - name: Build dev shell and push to attic
-        run: |
-          out=$(nix build .#devShells.x86_64-linux.default --no-link --print-out-paths)
-          if [ -n "${ATTIC_TOKEN:-}" ]; then
-            attic() { nix run --inputs-from . nixpkgs#attic-client -- "$@"; }
-            attic login homelab "$ATTIC_ENDPOINT" "$ATTIC_TOKEN"
-            # Skips paths already in the cache or on cache.nixos.org. A failed push
-            # only costs the next run a rebuild.
-            attic push "homelab:$ATTIC_CACHE" "$out" || echo "::warning::attic push failed"
-          fi
+          nix build --inputs-from . nixpkgs#attic-client --out-link /tmp/attic-client
+          /tmp/attic-client/bin/attic login homelab "$ATTIC_ENDPOINT" "$ATTIC_TOKEN"
+          # Everything the job adds to the store after this point gets pushed at the end.
+          nix path-info --all | sort > /tmp/store-before
+      - name: Build dev shell
+        run: nix build .#devShells.x86_64-linux.default --no-link
       - name: Apply configs
         env:
           BAO_TOKEN: ${{ secrets.OPENBAO_TOKEN }}
@@ -124,3 +127,14 @@ jobs:
             task --yes apply -- -auto-approve
             popd
           '
+      # Pushes every store path the job added, also after a failed step. Attic skips
+      # what it already has and what cache.nixos.org serves, so only our own builds
+      # are uploaded. A failed push only costs a later run a rebuild.
+      - name: Push new store paths to attic
+        if: always()
+        run: |
+          [ -f /tmp/store-before ] || exit 0
+          nix path-info --all | sort | comm -13 /tmp/store-before - | grep -v '\.drv$' > /tmp/store-new || true
+          echo "$(wc -l < /tmp/store-new) new store paths"
+          xargs -r -a /tmp/store-new /tmp/attic-client/bin/attic push "homelab:$ATTIC_CACHE" \
+            || echo "::warning::attic push failed"
