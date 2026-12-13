@@ -111,7 +111,7 @@ spec:
               type: RuntimeDefault
           containers:
             - name: remount
-              image: alpine/kubectl:1.37.2
+              image: alpine/kubectl:1.37.3
               command: ["/bin/sh", "/scripts/remount.sh"]
               securityContext:
                 allowPrivilegeEscalation: false
