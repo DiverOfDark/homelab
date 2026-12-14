@@ -74,7 +74,10 @@ template:
             cpu: 500m
             memory: 1Gi
           limits:
-            cpu: "4"
+            # appbahn-dev's e2e cluster is a QEMU VM in this container (12 vCPUs, an
+            # 8 GiB guest; QEMU held 7.9 GiB at most in a full run), where it used to
+            # be k3s in the dind sidecar, which has no limits.
+            cpu: "12"
             memory: 12Gi
             # /dev/kvm in the runner container itself, from KubeVirt's device plugin (mode
             # 0666, so the unprivileged runner user can open it). Nix then turns on its `kvm`
