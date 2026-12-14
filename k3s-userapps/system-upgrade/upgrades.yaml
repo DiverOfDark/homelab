@@ -6,7 +6,7 @@ metadata:
 spec:
   talos:
     # renovate: datasource=docker depName=ghcr.io/siderolabs/talosctl
-    version: v1.14.7
+    version: v1.14.8
   policy:
     rebootMode: powercycle
     # Drain and wait for CSI volumes to detach before rebooting. Without this
@@ -69,7 +69,7 @@ spec:
     image:
       repository: ghcr.io/siderolabs/talosctl
       # renovate: datasource=docker depName=ghcr.io/siderolabs/talosctl
-      tag: v1.14.7
+      tag: v1.14.8
 ---
 apiVersion: tuppr.home-operations.com/v1alpha1
 kind: TalosUpgrade
@@ -79,7 +79,7 @@ metadata:
 spec:
   talos:
     # renovate: datasource=docker depName=ghcr.io/siderolabs/talosctl
-    version: v1.14.7
+    version: v1.14.8
   # asgard is rebooted WITHOUT a drain (see the `talos` plan above for why).
   # Downtime ~4.5 min (v1.14.6, 2026-11-15). Its pods do not restart in place:
   # the node shutdown ends them and the replacements are scheduled onto the
@@ -142,7 +142,7 @@ spec:
     image:
       repository: ghcr.io/siderolabs/talosctl
       # renovate: datasource=docker depName=ghcr.io/siderolabs/talosctl
-      tag: v1.14.7
+      tag: v1.14.8
 ---
 apiVersion: tuppr.home-operations.com/v1alpha1
 kind: KubernetesUpgrade
