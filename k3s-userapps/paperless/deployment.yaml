@@ -52,7 +52,7 @@ spec:
             timeoutSeconds: 3
             successThreshold: 1
             failureThreshold: 15
-        - image: 'ghcr.io/paperless-ngx/paperless-ngx:3.6.0'
+        - image: 'ghcr.io/paperless-ngx/paperless-ngx:3.6.1'
           name: paperless
           ports:
             - containerPort: 8000
