@@ -58,12 +58,14 @@ spec:
 
           # The job installs Nix and runs `nix build` / `nix run`; build outputs come from the
           # binary cache, so nothing needs to survive between jobs. Each job starts its own
-          # k3s cluster for e2e, in a daemon no other job shares.
+          # k3s cluster for e2e, in a daemon no other job shares. That cluster is a
+          # 12-vCPU QEMU VM, and every runner lands on asgard (12 cores): three VMs at
+          # once starved each other until their API servers stopped answering.
           - app: github-runner-appbahn-dev
             repo: https://github.com/DiverOfDark/appbahn-dev
             scaleSet: appbahn-dev
             profile: dind-sidecar
-            maxRunners: 3
+            maxRunners: 2
 
           # One runner at a time: each card's build is a 10 GB+ CUDA image on asgard's SATA SSD,
           # which it shares with etcd. The matrix runs serially rather than tripling the I/O.
