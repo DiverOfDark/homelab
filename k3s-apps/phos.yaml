@@ -122,6 +122,9 @@ spec:
                 resources:
                   requests: { cpu: "2", memory: 12Gi }
                   limits: { cpu: "10", memory: 20Gi }
+                # phos caches ~15-25G: its own size, whatever the default in
+                # k3s-apps/gitimage.yaml (build.stateVolume.persistent.size) is.
+                stateVolumeSize: 40Gi
 
   destination:
     server: https://kubernetes.default.svc
