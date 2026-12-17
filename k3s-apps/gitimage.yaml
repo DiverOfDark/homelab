@@ -57,19 +57,22 @@ spec:
           # Talos' Kata extension shares filesystem volumes into the VM over virtiofs without
           # xattr support ("failed to create hash ...: operation not supported"). BuildKit's
           # state goes on a raw block ceph-block PVC instead (virtio-blk in the VM), formatted
-          # ext4 by an init container and mounted by BuildKit. phos needs ~15-25G.
+          # ext4 by an init container and mounted by BuildKit.
           # persistent: one PVC per GitImage (<name>-buildkit), kept between its builds and
           # formatted only once, so BuildKit's local cache and RUN --mount=type=cache survive
           # instead of every build re-downloading its layers from RGW. Each build first prunes
-          # it to 80% used (32G) and enough free for the build: minFreeSpace (default 25%,
-          # 10G) or 1.25x the most a recent build grew it by. One that fills it anyway is
-          # retried once on an emptied volume, then fails as OutOfSpace: raise size then.
-          # The UI's "Build cache" panel shows usage. RBD is thin, so a small app's PVC uses
-          # only what it caches. Reset one: kubectl -n <ns> delete pvc <name>-buildkit.
+          # it to 80% used (16G) and enough free for the build: minFreeSpace (default 25%,
+          # 5G) or 1.25x the most a recent build grew it by, then fstrims it so Ceph gets the
+          # freed space back. One that fills it anyway is retried once on an emptied volume,
+          # then fails as OutOfSpace: raise spec.build.stateVolumeSize on that GitImage.
+          # 20Gi, not 40Gi: every app filled its cache to ~32G, 9 x 2 replicas filled Ceph
+          # (osd.2 nearfull, 2026-12-17). phos (~15-25G) sets stateVolumeSize: 40Gi.
+          # The UI's "Build cache" panel shows usage. Reset one: kubectl -n <ns> delete pvc
+          # <name>-buildkit.
           stateVolume:
             persistent:
               storageClassName: ceph-block
-              size: 40Gi
+              size: 20Gi
             block:
               fsType: ext4
               formatImage: harbor.kirillorlov.pro/docker-hub/library/debian:bookworm-slim
