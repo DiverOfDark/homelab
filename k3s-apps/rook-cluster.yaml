@@ -216,6 +216,12 @@ spec:
                 # (k3s-apps/ceph-dashboard-sso.yaml). mgr pods are
                 # hostNetwork: without this it listens on <node-ip>:8443.
                 mgr/dashboard/server_addr: "127.0.0.1"
+                # The upmap balancer evens out PG counts per pool, allowing 5
+                # PGs of difference per OSD by default. With only 32-64 PGs per
+                # pool, one ceph-blockpool PG is ~8 GiB, so that left osd.2
+                # (jotunheimr, 466 GiB) at 87% (nearfull) while the others sat
+                # at 67-71% (2026-12-17). Allow 1 PG of difference instead.
+                mgr/balancer/upmap_max_deviation: "1"
             dashboard:
               enabled: true
               prometheusEndpoint: http://vmsingle-main.victoriametrics.svc.cluster.local:8429/
