@@ -5,7 +5,8 @@ It is a multi-master Kubernetes cluster with high availability.
 ## Network
 
 Internet comes in over Telekom fibre into the Speedport 7, which only feeds the MikroTik.
-The MikroTik routes the LAN; Pi-hole on Alfheimr hands out DHCP leases and answers DNS.
+The MikroTik routes the LAN and hands out DHCP leases; Pi-hole on Alfheimr answers DNS, with the MikroTik as the second resolver.
+The router is configured from `ansible/roles/mikrotik`; its full config export is in `backups/mikrotik.rsc.sops`.
 
 | IP                                | Description                                                                                                                                                                                  |
 |-----------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
@@ -13,11 +14,11 @@ The MikroTik routes the LAN; Pi-hole on Alfheimr hands out DHCP leases and answe
 | 192.168.2.1                       | Speedport 7 (Telekom FTTH, built-in ONT), upstream of the MikroTik                                                                                                                           |
 | 192.168.178.0/23                  | LAN, routed by the MikroTik                                                                                                                                                                  |
 | 192.168.178.1                     | MikroTik hAP be³ router (default gateway, WiFi)                                                                                                                                              |
-| 192.168.178.2                     | Alfheimr: Pi-hole (DNS and DHCP for the LAN)                                                                                                                                                 |
+| 192.168.178.2                     | Alfheimr: Pi-hole (DNS for the LAN)                                                                                                                                                          |
 | 192.168.178.3 - 192.168.178.9     | *Reserved for unknown future usages*                                                                                                                                                         |
 | 192.168.178.10 - 192.168.178.19   | Kubernetes nodes. I doubt I’ll ever have more than 10 physical k8s nodes at home                                                                                                             |
 | 192.168.178.20                    | Voron 2.4r2 3d-printer                                                                                                                                                                       |
-| 192.168.178.100 - 192.168.178.254 | DHCP for devices (served by Pi-hole). When I tried to count my smart bulbs and other IoT devices which loves to connect to wifi – I could get up to 50. Probably 150 is future-proof enough. |
+| 192.168.178.100 - 192.168.178.254 | DHCP for devices (served by MikroTik). When I tried to count my smart bulbs and other IoT devices which loves to connect to wifi – I could get up to 50. Probably 150 is future-proof enough. |
 | 192.168.179.2                     | Virtual IP (talos) for master nodes                                                                                                                                                          |
 | 192.168.179.3 - 192.168.179.10    | *Reserved for unknown future usages*                                                                                                                                                         |
 | 192.168.179.11 - 192.168.179.255  | Virtual IPs for K8s services (MetalLB, layer 2)                                                                                                                                              |

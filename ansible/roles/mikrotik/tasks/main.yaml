@@ -1,0 +1,229 @@
+- name: Read fixed-lease MAC addresses
+  ansible.builtin.set_fact:
+    mikrotik_lease_macs: "{{ lookup('env', 'MIKROTIK_LEASE_MACS') | default('{}', true) | from_json }}"
+  no_log: true
+  tags: [always]
+
+- name: Fail if a fixed lease has no MAC address
+  ansible.builtin.assert:
+    that: item.name in mikrotik_lease_macs
+    fail_msg: "secret/mikrotik lease_macs has no entry for {{ item.name }}"
+    quiet: true
+  loop: "{{ mikrotik_static_leases }}"
+  loop_control:
+    label: "{{ item.name }}"
+  tags: [always]
+
+# --- services ---------------------------------------------------------------
+
+- name: IP services
+  tags: [services]
+  community.routeros.api_modify:
+    path: ip service
+    data: "{{ mikrotik_services }}"
+
+# RouterOS 7.26 renamed the per-service `address` to `available-from`, which
+# community.routeros (3.20) does not know yet, so api_modify cannot set it.
+- name: IP services answer the LAN only
+  tags: [services]
+  community.routeros.api_find_and_modify:
+    path: ip service
+    find:
+      name: "{{ item.name }}"
+    values:
+      available-from: "{{ mikrotik_services_available_from }}"
+    ignore_dynamic: true
+    require_matches_min: 1
+    require_matches_max: 1
+  loop: "{{ mikrotik_services | rejectattr('disabled') | list }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Bandwidth-test server off
+  tags: [services]
+  community.routeros.api_modify:
+    path: tool bandwidth-server
+    data:
+      - enabled: false
+
+# --- DNS --------------------------------------------------------------------
+
+- name: Do not take resolvers from the Speedport's DHCP
+  tags: [dns]
+  community.routeros.api_find_and_modify:
+    path: ip dhcp-client
+    find:
+      interface: "{{ mikrotik_wan_interface }}"
+    values:
+      use-peer-dns: false
+    require_matches_min: 1
+    require_matches_max: 1
+
+# Which resolvers the router uses is decided by the netwatch probe below, on
+# every probe, so it is deliberately not set here: a run during a Pi-hole
+# outage must not put the dead resolver back.
+- name: Router answers DNS for the LAN
+  tags: [dns]
+  community.routeros.api_modify:
+    path: ip dns
+    data:
+      - allow-remote-requests: true
+
+- name: router.lan names the router
+  tags: [dns]
+  community.routeros.api_find_and_modify:
+    path: ip dns static
+    find:
+      name: router.lan
+    values:
+      address: "{{ mikrotik_host }}"
+
+# The router resolves through Pi-hole, and through public resolvers while
+# Pi-hole does not answer. RouterOS keeps using a fallback after the first
+# resolver recovers, so the choice is made explicitly. test-script runs after
+# every probe (up-/down-script only on a change of state), which also repairs
+# a wrong setting within one interval; it writes only when the value differs.
+- name: Resolver selection follows Pi-hole's health
+  tags: [dns]
+  community.routeros.api_modify:
+    path: tool netwatch
+    handle_absent_entries: remove
+    handle_entries_content: remove_as_much_as_possible
+    data:
+      - comment: "Pi-hole DNS: fall back to public resolvers while it is down"
+        # A real query for Pi-hole's own name: it is answered locally, so
+        # the probe does not depend on the uplink, and it fails while FTL is
+        # restarting (a TCP connect to :53 still succeeds then).
+        type: dns
+        host: pi.hole
+        dns-server: "{{ mikrotik_pihole }}"
+        record-type: A
+        interval: 10s
+        timeout: 2s
+        test-script: >-
+          :local want "{{ mikrotik_pihole }}";
+          :if ($status = "down") do={ :set want "{{ mikrotik_dns_fallback | join(',') }}" };
+          :if ([:tostr [/ip dns get servers]] != [:tostr [:toarray $want]]) do={
+          /ip dns set servers=$want; /ip dns cache flush;
+          :log warning ("DNS resolvers set to " . $want) }
+
+# --- DHCP -------------------------------------------------------------------
+# The entries keep their default-configuration names, so the same tasks work
+# on a freshly reset router.
+
+- name: DHCP pool
+  tags: [dhcp]
+  community.routeros.api_modify:
+    path: ip pool
+    data:
+      - name: default-dhcp
+        ranges: "{{ mikrotik_dhcp_pool }}"
+
+- name: DHCP network
+  tags: [dhcp]
+  community.routeros.api_modify:
+    path: ip dhcp-server network
+    handle_absent_entries: remove
+    data:
+      - address: "{{ mikrotik_lan }}"
+        comment: defconf
+        gateway: "{{ mikrotik_host }}"
+        netmask: "{{ mikrotik_lan.split('/')[1] | int }}"
+        dns-server: "{{ mikrotik_dhcp_dns | join(',') }}"
+        ntp-server: "{{ mikrotik_dhcp_ntp | join(',') }}"
+        domain: "{{ mikrotik_dhcp_domain }}"
+
+- name: Fixed leases
+  tags: [dhcp]
+  community.routeros.api_modify:
+    path: ip dhcp-server lease
+    data:
+      - server: defconf
+        address: "{{ item.address }}"
+        mac-address: "{{ mikrotik_lease_macs[item.name] | upper }}"
+        comment: "{{ item.name }}"
+  loop: "{{ mikrotik_static_leases }}"
+  loop_control:
+    label: "{{ item.name }} {{ item.address }}"
+
+- name: DHCP server
+  tags: [dhcp]
+  community.routeros.api_modify:
+    path: ip dhcp-server
+    data:
+      - name: defconf
+        interface: "{{ mikrotik_lan_interface }}"
+        address-pool: default-dhcp
+        lease-time: "{{ mikrotik_dhcp_lease_time }}"
+        authoritative: "yes"
+        disabled: false
+
+# --- users ------------------------------------------------------------------
+# The users themselves (ansible, hugin) are created by hand with passwords
+# from OpenBao (ansible/README.md): RouterOS never returns a password, so a
+# task could not tell whether it is still the right one.
+
+- name: Read-only group for the status page widget
+  tags: [users]
+  community.routeros.api_modify:
+    path: user group
+    data:
+      - name: hugin
+        comment: status page widget, read-only (homelab repo)
+        policy: "read,api,rest-api,!local,!telnet,!ssh,!ftp,!reboot,!write,!policy,!test,!winbox,!password,!web,!sniff,!sensitive,!romon"
+
+# --- backup -----------------------------------------------------------------
+# The whole configuration, secrets included, encrypted with sops into the
+# repo. Not in plain text: this repo is public and the export carries the
+# WiFi passphrase, SSID, MAC addresses and the serial number. /export has no
+# API equivalent, so this goes over SSH with the operator's key (registered
+# for the `ansible` user, see ansible/README.md).
+
+- name: Export the full configuration
+  tags: [export]
+  ansible.builtin.command:
+    argv:
+      - ssh
+      - -o
+      - BatchMode=yes
+      - -o
+      - ConnectTimeout=10
+      - "{{ mikrotik_ssh_user }}@{{ mikrotik_host }}"
+      - /export show-sensitive
+  register: mikrotik_export
+  changed_when: false
+  check_mode: false
+  no_log: true
+
+- name: Fail on an implausible export
+  tags: [export]
+  ansible.builtin.assert:
+    that:
+      - mikrotik_export.stdout_lines | length > 50
+      - "'/ip firewall filter' in mikrotik_export.stdout"
+    fail_msg: "The export looks truncated; not overwriting the backup."
+    quiet: true
+
+# Re-encrypting gives new ciphertext every time, so the file is only rewritten
+# when the decrypted content differs (the first line is a timestamp).
+- name: Store the export encrypted when it changed
+  tags: [export]
+  ansible.builtin.shell:
+    cmd: |
+      set -eu
+      new=$(sed '1s/^# .* by RouterOS/# RouterOS/')
+      if [ -f "$FILE" ] && old=$(sops decrypt --input-type json --output-type binary "$FILE" 2>/dev/null) \
+         && [ "$old" = "$new" ]; then
+        echo unchanged; exit 0
+      fi
+      printf '%s\n' "$new" \
+        | sops encrypt --filename-override "$FILE" --input-type binary --output-type json /dev/stdin > "$FILE.tmp"
+      mv "$FILE.tmp" "$FILE"
+      echo updated
+    stdin: "{{ mikrotik_export.stdout }}"
+    executable: /bin/sh
+  environment:
+    FILE: "{{ mikrotik_export_file }}"
+  register: mikrotik_export_store
+  changed_when: "'updated' in mikrotik_export_store.stdout"
+  no_log: true

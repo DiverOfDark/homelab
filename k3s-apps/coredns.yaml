@@ -113,9 +113,13 @@ spec:
               pods insecure
               fallthrough in-addr.arpa ip6.arpa
               ttl 30
+          # Pi-hole first; the MikroTik only when Pi-hole stops answering. The
+          # router forwards to Pi-hole itself and falls back to public
+          # resolvers while Pi-hole is down (ansible/roles/mikrotik).
           - name: forward
-            parameters: . 192.168.178.2
+            parameters: . 192.168.178.2 192.168.178.1
             configBlock: |-
+              policy sequential
               max_concurrent 1000
           - name: cache
             parameters: 30

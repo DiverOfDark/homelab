@@ -45,6 +45,29 @@ tasks:
       - sh: '! grep -q REPLACE_WITH_BIFROST_IP inventory/hosts.yaml'
         msg: "inventory/hosts.yaml still has the placeholder - set bifrost's IP from `tofu output bifrost_ipv4` first"
 
+  mikrotik:
+    desc: Apply the MikroTik router config and refresh its encrypted export in backups/
+    cmds:
+      - &mikrotik_env |
+        export MIKROTIK_PASSWORD=$(bao kv get -field=ansible_password secret/mikrotik)
+        export MIKROTIK_LEASE_MACS=$(bao kv get -field=lease_macs secret/mikrotik)
+        ansible-playbook playbooks/mikrotik.yaml {{ .MIKROTIK_ARGS }} {{ .CLI_ARGS }}
+    preconditions: &mikrotik_preconditions
+      - sh: command -v ansible-playbook
+        msg: "ansible not found - enter the nix dev shell first"
+      - sh: command -v bao
+        msg: "bao not found - enter the nix dev shell first"
+      - sh: bao token lookup >/dev/null 2>&1
+        msg: "not logged in to OpenBao (bao login / BAO_ADDR)"
+
+  mikrotik-plan:
+    desc: Dry-run the MikroTik router config (--check --diff); does not touch the export
+    vars:
+      MIKROTIK_ARGS: --check --diff
+    cmds:
+      - *mikrotik_env
+    preconditions: *mikrotik_preconditions
+
   upgrade:
     desc: Full system upgrade (apt full-upgrade + autoremove) on all managed hosts.
     cmds:

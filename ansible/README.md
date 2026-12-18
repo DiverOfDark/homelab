@@ -1,4 +1,4 @@
-# Ansible — bifrost & tailnet members
+# Ansible — bifrost, tailnet members & the MikroTik router
 
 Manages the non-Kubernetes machines: **bifrost** (Hetzner VM running headscale,
 the tailnet coordination server) and **yggdrasil** (offsite backup mini-PC).
@@ -14,6 +14,8 @@ task ansible:deploy        # full playbook (fetches OIDC creds from OpenBao itse
 task ansible:upgrade       # full apt upgrade + autoremove (manual reboot may be needed)
 task ansible:ping          # connectivity check
 task ansible:preauth-key   # mint a headscale preauth key on bifrost
+task ansible:mikrotik-plan # dry run of the router config
+task ansible:mikrotik      # apply the router config, refresh backups/mikrotik.rsc.sops
 ```
 
 Or manually:
@@ -167,3 +169,72 @@ kubectl get vmi freya -n kubevirt-vms -o jsonpath='{.status.conditions}' | jq
 # LiveMigratable must be True; then:
 virtctl migrate freya -n kubevirt-vms
 ```
+
+## MikroTik (hAP be³, the LAN router at 192.168.178.1)
+
+`playbooks/mikrotik.yaml` + `roles/mikrotik` configure the router through its
+API (api-ssl, port 8729); nothing runs on the router. The role owns:
+
+- IP services: telnet, ftp, plain api and the bandwidth-test server off; ssh,
+  www, winbox and api-ssl answer the LAN only.
+- DNS: the router forwards to Pi-hole and ignores the Speedport's resolvers. A
+  netwatch probe picks the resolvers on every run: Pi-hole while it answers,
+  public ones while it does not.
+- DHCP for the LAN: pool, options, fixed leases. Clients get Pi-hole and the
+  router as resolvers. Lease host names become `<name>.lan` on the router only.
+- The read-only group for the status page widget.
+- The backup: every run stores `/export show-sensitive`, encrypted with sops,
+  in `backups/mikrotik.rsc.sops` (rewritten only when the config changed).
+
+Everything else (WiFi, firewall, addresses) is still the router's own config
+and is covered by the export only.
+
+Secrets are in OpenBao at `secret/mikrotik`: `ansible_password`,
+`hugin_password` and `lease_macs` (JSON, lease name -> MAC address; MACs stay
+out of this public repo).
+
+### One-time bootstrap (already done; needed again after a reset)
+
+As `admin` on the router. Passwords come from `secret/mikrotik`.
+
+```
+/user group add name=hugin policy=read,api,rest-api
+/user add name=ansible group=full address=192.168.178.0/23 password=<ansible_password>
+/user add name=hugin group=hugin address=192.168.178.0/23 password=<hugin_password>
+/user ssh-keys add user=ansible key="<your ssh public key>"
+/certificate add name=homelab-ca common-name="hAP homelab CA" key-size=prime256v1 days-valid=3650 key-usage=key-cert-sign,crl-sign
+/certificate sign homelab-ca
+/certificate add name=router common-name=192.168.178.1 subject-alt-name=IP:192.168.178.1,DNS:router.lan key-size=prime256v1 days-valid=3650 key-usage=digital-signature,key-encipherment,tls-server
+/certificate sign router ca=homelab-ca
+/ip service set api-ssl certificate=router disabled=no
+/certificate export-certificate homelab-ca file-name=homelab-ca
+```
+
+Then copy the CA into the repo, because ansible verifies the router against it:
+
+```sh
+scp ansible@192.168.178.1:homelab-ca.crt ansible/roles/mikrotik/files/router-ca.crt
+```
+
+The SSH key is only used for the export (`/export` has no API equivalent).
+
+### Restoring the router
+
+Not rehearsed on the real device; the steps follow from what an export
+contains.
+
+1. Decrypt the export:
+   `sops decrypt --input-type json --output-type binary backups/mikrotik.rsc.sops > mikrotik.rsc`
+2. Delete what an import cannot satisfy on an empty router, or it stops there:
+   `certificate=router` on the `/ip service` line and the `/user ssh-keys`
+   section. Users, their passwords and certificates are never part of an
+   export.
+3. Upload `mikrotik.rsc` (WinBox or WebFig, Files) and run
+   `/system reset-configuration no-defaults=yes skip-backup=yes run-after-reset=mikrotik.rsc`.
+   A new device answers on 192.168.88.1 with the login printed on its label.
+4. Repeat the bootstrap above, commit the new `router-ca.crt`, then
+   `task ansible:mikrotik`.
+
+On a different model the interface names differ; then start from the default
+configuration instead, set the LAN address and WiFi by hand (both are in the
+export), bootstrap, and let the role do the rest.
