@@ -28,7 +28,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-      - uses: DeterminateSystems/determinate-nix-action@v3.24.5
+      - uses: DeterminateSystems/determinate-nix-action@v3.25.0
       # ATTIC_TOKEN (pull + push) is in the job pod's environment (hook-extension.yaml).
       - name: Configure attic cache
         run: |
@@ -92,7 +92,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-      - uses: DeterminateSystems/determinate-nix-action@v3.24.5
+      - uses: DeterminateSystems/determinate-nix-action@v3.25.0
       # ATTIC_TOKEN (pull + push) is in the job pod's environment (hook-extension.yaml).
       - name: Configure attic cache
         run: |
