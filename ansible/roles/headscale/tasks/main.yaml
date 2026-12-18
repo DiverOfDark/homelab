@@ -17,6 +17,7 @@
   register: hs_nodes_for_dns
   changed_when: false
   failed_when: false
+  when: headscale_dns_node | length > 0
   check_mode: false # read-only; must run in --check too or the DNS lookup falls back and the plan shows a bogus revert
 
 - name: Point tailnet DNS at the {{ headscale_dns_node }} tailnet IP
@@ -30,6 +31,7 @@
       {{ (dns_node | first).ip_addresses
          | select('match', '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$') | first }}
   when:
+    - headscale_dns_node | length > 0
     - hs_nodes_for_dns.rc == 0
     - (hs_nodes_for_dns.stdout | default('')) | length > 0
     - (hs_nodes_for_dns.stdout | from_json

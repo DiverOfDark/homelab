@@ -7,14 +7,57 @@ mikrotik_lan: 192.168.178.0/23
 mikrotik_lan_interface: bridge
 mikrotik_wan_interface: ether1
 
-# Pi-hole (alfheimr) is the resolver for the LAN. The router forwards to it
-# and is handed out as the second resolver, so clients and cluster nodes keep
-# resolving when Pi-hole is down.
+# Pi-hole is the resolver for the LAN. It runs as a container on the router
+# (tasks/pihole.yaml) with this address. The router forwards to it and is
+# handed out as the second resolver, so clients and cluster nodes keep
+# resolving when the container is down.
 mikrotik_pihole: 192.168.178.2
+# renovate: datasource=docker depName=pihole/pihole
+mikrotik_pihole_version: "2026.11.0"
+mikrotik_pihole_image: "pihole/pihole:{{ mikrotik_pihole_version }}"
+# Settings given through the environment are fixed: the web UI shows them
+# read-only. Local DNS records are not here on purpose, external-dns writes
+# them through the API. Lists use `;` as separator.
+mikrotik_pihole_env:
+  TZ: Europe/Berlin
+  # Capabilities are not available to the container, so FTL cannot drop to
+  # its own user and still bind port 53.
+  DNSMASQ_USER: root
+  FTLCONF_files_database: /ram/pihole-FTL.db
+  FTLCONF_database_maxDBdays: "3"
+  # No text query log (pihole.log): it grows by tens of MB a day and would
+  # fill the RAM disk. The query log in the web UI comes from the database
+  # and is not affected. Upper case for the reason given at the NTP settings.
+  FTLCONF_dns_queryLogging: "FALSE"
+  FTLCONF_dns_listeningMode: ALL
+  FTLCONF_dns_upstreams: 1.1.1.1;1.0.0.1
+  FTLCONF_dns_domain_name: kirillorlov.pro
+  FTLCONF_dns_rateLimit_count: "10000"
+  # No clock to set and no NTP to serve from inside a container. Upper case
+  # on purpose: the API client turns a lower-case false into a boolean when
+  # reading it back, the values would never compare equal, and every run
+  # would restart Pi-hole.
+  FTLCONF_ntp_ipv4_active: "FALSE"
+  FTLCONF_ntp_ipv6_active: "FALSE"
+  FTLCONF_ntp_sync_active: "FALSE"
+  # Names that must resolve publicly even though the zone is answered
+  # locally; no AAAA (the LAN has no IPv6 uplink).
+  FTLCONF_misc_dnsmasq_lines: >-
+    server=/yggdrasil.kirillorlov.pro/#;server=/yggdrasil-s.kirillorlov.pro/#;server=/uptime.kirillorlov.pro/#;server=/headscale.kirillorlov.pro/#;filter-AAAA;dns-forward-max=600
+mikrotik_ram_disk: ram
+mikrotik_ram_disk_size: 400M
 # Used by the router only while Pi-hole does not answer (netwatch probe).
 # No ad blocking and no internal names then: *.kirillorlov.pro resolves to the
 # public edge, which still works.
 mikrotik_dns_fallback: [1.1.1.1, 9.9.9.9]
+
+# Records the router answers itself. Besides its own name: what must still
+# resolve to the LAN while Pi-hole is down, because the fallback resolvers
+# return the public edge, which does not serve it. OpenBao is needed to run
+# this very role (the Taskfile reads the router password from it).
+mikrotik_dns_static:
+  - { name: router.lan, type: A, address: "{{ mikrotik_host }}", comment: defconf }
+  - { name: openbao.kirillorlov.pro, type: A, address: 192.168.179.12, comment: needed to run ansible while Pi-hole is down }
 
 # IP services. Management stays reachable from the LAN only (tailnet clients
 # arrive NATed to a node's LAN address). api-ssl is what ansible itself uses;
@@ -36,7 +79,10 @@ mikrotik_dhcp_pool: 192.168.178.100-192.168.178.254
 mikrotik_dhcp_lease_time: 1d
 mikrotik_dhcp_domain: kirillorlov.pro
 mikrotik_dhcp_dns: ["{{ mikrotik_pihole }}", "{{ mikrotik_host }}"]
-mikrotik_dhcp_ntp: ["{{ mikrotik_pihole }}"]
+# The router is the LAN's time server (Pi-hole's own NTP server does not work
+# inside the container).
+mikrotik_dhcp_ntp: ["{{ mikrotik_host }}"]
+mikrotik_ntp_servers: [0.de.pool.ntp.org, 1.de.pool.ntp.org, 2.de.pool.ntp.org]
 
 # Fixed leases. The MAC addresses are not in this (public) repo: they come
 # from OpenBao, secret/mikrotik field lease_macs, a JSON object name -> MAC.

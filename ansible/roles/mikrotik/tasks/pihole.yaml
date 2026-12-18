@@ -1,0 +1,215 @@
+# Pi-hole as a container on the router. It sits on the LAN bridge with its own
+# address, so to every client it is just another host.
+#
+# Storage: the image and /etc/pihole (settings, gravity) are on the router's
+# flash; the query database and the logs are on a RAM disk, because they are
+# written constantly and the flash cannot be replaced. Query history is
+# therefore lost when the router reboots.
+
+# /disk also lists physical disks, so the RAM disk is added by name rather
+# than by declaring the whole table.
+- name: Look up disks
+  community.routeros.api_info:
+    path: disk
+  register: mikrotik_disks
+  check_mode: false
+
+- name: RAM disk for Pi-hole's logs and query database
+  community.routeros.api:
+    path: disk
+    add: "type=tmpfs slot={{ mikrotik_ram_disk }} tmpfs-max-size={{ mikrotik_ram_disk_size }}"
+  when: mikrotik_disks.result | selectattr('slot', 'defined') | selectattr('slot', 'equalto', mikrotik_ram_disk) | list | length == 0
+
+# This model shares every new disk over SMB and DLNA by default.
+- name: RAM disk is not shared on the network
+  community.routeros.api_find_and_modify:
+    path: disk
+    find:
+      slot: "{{ mikrotik_ram_disk }}"
+    values:
+      smb-sharing: false
+      media-sharing: false
+    require_matches_min: "{{ 0 if ansible_check_mode else 1 }}"
+
+- name: Image layers are unpacked through the RAM disk
+  community.routeros.api_modify:
+    path: container config
+    data:
+      - tmpdir: "/{{ mikrotik_ram_disk }}/tmp"
+
+- name: Pi-hole's network interface
+  community.routeros.api_modify:
+    path: interface veth
+    data:
+      - name: veth-pihole
+        comment: Pi-hole container
+        address: "{{ mikrotik_pihole }}/{{ mikrotik_lan.split('/')[1] }}"
+        gateway: "{{ mikrotik_host }}"
+  register: mikrotik_pihole_veth
+
+- name: Pi-hole's interface is on the LAN bridge
+  community.routeros.api_modify:
+    path: interface bridge port
+    data:
+      - bridge: "{{ mikrotik_lan_interface }}"
+        interface: veth-pihole
+        comment: Pi-hole container
+
+- name: Pi-hole settings
+  community.routeros.api_modify:
+    path: container envs
+    handle_absent_entries: remove
+    restrict:
+      - field: list
+        values: [pihole]
+      - field: key
+        values: [FTLCONF_webserver_api_password]
+        invert: true
+    data: "{{ mikrotik_pihole_env | dict2items | map('combine', {'list': 'pihole'}) | list }}"
+  register: mikrotik_pihole_envs
+
+# Same password as the old install: external-dns, the exporter and the status
+# page all log in with secret/pihole.
+- name: Pi-hole web and API password
+  community.routeros.api_modify:
+    path: container envs
+    handle_absent_entries: remove
+    restrict:
+      - field: list
+        values: [pihole]
+      - field: key
+        values: [FTLCONF_webserver_api_password]
+    data:
+      - list: pihole
+        key: FTLCONF_webserver_api_password
+        value: "{{ lookup('env', 'PIHOLE_PASSWORD') }}"
+  no_log: true
+  register: mikrotik_pihole_password
+
+- name: Pi-hole volumes
+  community.routeros.api_modify:
+    path: container mounts
+    handle_absent_entries: remove
+    restrict:
+      - field: list
+        values: [pihole]
+    data:
+      - list: pihole
+        comment: config and gravity (flash)
+        src: /pihole/etc
+        dst: /etc/pihole
+      - list: pihole
+        comment: logs (RAM)
+        src: "/{{ mikrotik_ram_disk }}/pihole-log"
+        dst: /var/log/pihole
+      - list: pihole
+        comment: query database (RAM)
+        src: "/{{ mikrotik_ram_disk }}/pihole-db"
+        dst: /ram
+  register: mikrotik_pihole_mounts
+
+- name: Look up the container
+  community.routeros.api:
+    path: container
+  register: mikrotik_containers
+  check_mode: false
+
+- name: Note the container's state
+  ansible.builtin.set_fact:
+    mikrotik_pihole_current: >-
+      {{ mikrotik_containers.msg | selectattr('name', 'defined')
+         | selectattr('name', 'equalto', 'pihole') | list | first | default({}) }}
+
+# Settings, volumes, the address and the image only take effect on a restart;
+# a changed image tag is pulled by the router as soon as it is set, which it
+# only does for a stopped container.
+- name: Decide whether the container has to restart
+  ansible.builtin.set_fact:
+    mikrotik_pihole_restart: >-
+      {{ mikrotik_pihole_current | length > 0 and
+         (mikrotik_pihole_envs is changed or mikrotik_pihole_password is changed
+          or mikrotik_pihole_mounts is changed or mikrotik_pihole_veth is changed
+          or mikrotik_pihole_current['remote-image'] != mikrotik_pihole_image) }}
+
+- name: Stop the container for the change
+  community.routeros.api:
+    path: container
+    cmd: "stop .id={{ mikrotik_pihole_current['.id'] }}"
+  when:
+    - mikrotik_pihole_restart
+    - not (mikrotik_pihole_current.stopped | default(false))
+
+- name: Wait until it has stopped
+  community.routeros.api:
+    path: container
+  register: mikrotik_containers
+  until: mikrotik_containers.msg | selectattr('name', 'defined') | selectattr('name', 'equalto', 'pihole') | selectattr('stopped', 'defined') | list | length > 0
+  retries: 20
+  delay: 3
+  when:
+    - mikrotik_pihole_restart
+    - not ansible_check_mode
+
+- name: Pi-hole container
+  community.routeros.api_modify:
+    path: container
+    data:
+      - name: pihole
+        comment: Pi-hole
+        remote-image: "{{ mikrotik_pihole_image }}"
+        interface: veth-pihole
+        root-dir: /pihole/root
+        envlists: pihole
+        mountlists: pihole
+        start-on-boot: true
+        logging: true
+
+# New in RouterOS 7.26 and not known to community.routeros (3.20) yet. With
+# `always` a crashed container comes back; one stopped by hand stays stopped.
+- name: Pi-hole container restarts after a crash
+  community.routeros.api_find_and_modify:
+    path: container
+    find:
+      name: pihole
+    values:
+      restart-policy: always
+      restart-interval: 10s
+    require_matches_min: "{{ 0 if ansible_check_mode else 1 }}"
+
+# Pulling and unpacking the image takes about a minute; `tag` names the image
+# that is actually unpacked.
+- name: Wait for the image to be unpacked
+  community.routeros.api:
+    path: container
+  register: mikrotik_containers
+  until: >-
+    mikrotik_containers.msg | selectattr('name', 'defined') | selectattr('name', 'equalto', 'pihole')
+    | selectattr('tag', 'defined') | selectattr('tag', 'search', (mikrotik_pihole_image | regex_escape) ~ '$')
+    | selectattr('stopped', 'defined') | list | length > 0
+    or
+    mikrotik_containers.msg | selectattr('name', 'defined') | selectattr('name', 'equalto', 'pihole')
+    | selectattr('tag', 'defined') | selectattr('tag', 'search', (mikrotik_pihole_image | regex_escape) ~ '$')
+    | selectattr('healthy', 'defined') | list | length > 0
+  retries: 40
+  delay: 5
+  when: not ansible_check_mode
+
+- name: Start the container
+  community.routeros.api:
+    path: container
+    cmd: "start .id={{ (mikrotik_containers.msg | selectattr('name', 'defined') | selectattr('name', 'equalto', 'pihole') | first)['.id'] }}"
+  when:
+    - not ansible_check_mode
+    - (mikrotik_containers.msg | selectattr('name', 'defined') | selectattr('name', 'equalto', 'pihole') | first).stopped | default(false)
+
+# The image's own health check resolves pi.hole inside the container.
+- name: Wait for Pi-hole to be healthy
+  community.routeros.api:
+    path: container
+  register: mikrotik_containers
+  until: >-
+    mikrotik_containers.msg | selectattr('name', 'defined') | selectattr('name', 'equalto', 'pihole')
+    | selectattr('healthy', 'defined') | selectattr('healthy') | list | length > 0
+  retries: 30
+  delay: 3
+  when: not ansible_check_mode

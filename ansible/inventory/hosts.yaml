@@ -32,19 +32,19 @@ all:
           ansible_host: yggdrasil.ts.kirillorlov.pro
           ansible_user: root
         alfheimr:
-          # pihole box. Root SSH is disabled — requires passwordless sudo for
-          # the user (one-time): echo 'diverofdark ALL=(ALL) NOPASSWD:ALL' | sudo tee /etc/sudoers.d/diverofdark
+          # Spare box, 192.168.178.4 on the LAN. It was the Pi-hole host until
+          # 2026-12-19; Pi-hole now runs as a container on the MikroTik
+          # (roles/mikrotik) and pihole-FTL is stopped and disabled here.
+          # Root SSH is disabled — requires passwordless sudo for the user
+          # (one-time): echo 'diverofdark ALL=(ALL) NOPASSWD:ALL' | sudo tee /etc/sudoers.d/diverofdark
           ansible_host: alfheimr.ts.kirillorlov.pro
           ansible_user: diverofdark
           ansible_become: true
-          # LAN-side openings (tailnet is covered by the tailscale0 rule).
-          # Verified against the live listener inventory (2026-07-05):
-          # 53 DNS for the whole LAN, 80/443 pihole web UI, 9100 node_exporter
-          # (cluster scrapes 192.168.178.2:9100 over LAN), 123 NTP, 5353 mDNS.
-          # DHCP moved to the MikroTik on 2026-12-18 (ansible/roles/mikrotik),
-          # so 67/547 are closed again.
-          nftables_open_tcp_ports: [53, 80, 443, 9100]
-          nftables_open_udp_ports: [53, 123, 5353]
+          # LAN-side openings (tailnet is covered by the tailscale0 rule):
+          # 9100 node_exporter (cluster scrapes 192.168.178.4:9100 over LAN),
+          # 5353 mDNS.
+          nftables_open_tcp_ports: [9100]
+          nftables_open_udp_ports: [5353]
         hermes:
           # KubeVirt VM (in kubevirt-vms ns, name=claw) running the hermes voice-assistant agent.
           # Reached via the hermes-api LoadBalancer (OpenSSH on guest :22320):

@@ -4,23 +4,20 @@ headscale_version: "0.29.8"
 headscale_server_url: https://headscale.kirillorlov.pro
 headscale_base_domain: ts.kirillorlov.pro
 
-# Tailnet-wide DNS: pihole (on the tailnet node named below) serves ALL
-# queries for every tailnet device — ad-blocking everywhere + internal
-# kirillorlov.pro names, replacing the WARP gateway DNS behavior. No hardcoded
-# IP: the headscale role resolves the node's tailnet IP at deploy time from
-# `headscale nodes list`, so a re-registration self-heals on the next deploy.
-# Until the node has joined (or if the lookup fails), the fallback resolvers
-# below are used. Trade-off: a remote device loses DNS if home/pihole is
-# unreachable — escape hatch is toggling "Use Tailscale DNS" off on the
-# device. Servers are unaffected (ansible tailscale role and the Talos
+# Tailnet-wide DNS: Pi-hole serves ALL queries for every tailnet device —
+# ad-blocking everywhere + internal kirillorlov.pro names. Pi-hole is a
+# container on the home router (ansible/roles/mikrotik) and has no tailnet
+# address of its own, so devices reach its LAN address through the subnet
+# routes the four home Talos nodes advertise. Trade-off: a remote device loses
+# DNS if home is unreachable — escape hatch is toggling "Use Tailscale DNS" off
+# on the device. Servers are unaffected (ansible tailscale role and the Talos
 # extension run with accept-dns off).
-headscale_dns_node: alfheimr
 headscale_override_local_dns: true
-# Fallback when headscale_dns_node isn't registered (yet); replaced by the
-# deploy-time lookup once it is.
 headscale_global_dns:
-  - 1.1.1.1
-  - 9.9.9.9
+  - 192.168.178.2
+# Set to a tailnet node's name to push that node's tailnet IP instead (looked
+# up at deploy time; headscale_global_dns is then only the fallback).
+headscale_dns_node: ""
 
 # OIDC (Zitadel). Client id/secret are NOT stored in git — they are read from
 # OpenBao at playbook run time (see playbooks/site.yaml pre_tasks). Zitadel app

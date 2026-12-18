@@ -181,7 +181,10 @@ API (api-ssl, port 8729); nothing runs on the router. The role owns:
   netwatch probe picks the resolvers on every run: Pi-hole while it answers,
   public ones while it does not.
 - DHCP for the LAN: pool, options, fixed leases. Clients get Pi-hole and the
-  router as resolvers. Lease host names become `<name>.lan` on the router only.
+  router as resolvers and the router as time server. Lease host names become
+  `<name>.lan` on the router only.
+- Pi-hole itself, as a container with its own LAN address (192.168.178.2):
+  image, settings, volumes. See below.
 - The read-only group for the status page widget.
 - The backup: every run stores `/export show-sensitive`, encrypted with sops,
   in `backups/mikrotik.rsc.sops` (rewritten only when the config changed).
@@ -189,9 +192,34 @@ API (api-ssl, port 8729); nothing runs on the router. The role owns:
 Everything else (WiFi, firewall, addresses) is still the router's own config
 and is covered by the export only.
 
+### Pi-hole on the router
+
+- **Settings** are environment variables in `roles/mikrotik/defaults/main.yaml`
+  and show as read-only in the web UI. Changing one restarts the container
+  (about 15 s without the primary resolver; clients fall back to the router).
+- **Local DNS records** are written by external-dns through the API, as before.
+- **Storage**: the image and `/etc/pihole` (settings file, gravity) are on the
+  router's flash. The query database and the logs are on a RAM disk, so query
+  history is gone after a router reboot, and it keeps 3 days at most.
+- **Not in the repo**: adlists, allow/deny domains, groups and clients. They
+  live in `pihole/etc` on the router; export them with Pi-hole's Teleporter
+  (Settings, Teleporter) if they ever grow beyond the default list.
+- **Upgrades**: Renovate bumps `mikrotik_pihole_version`; merging that changes
+  nothing until `task ansible:mikrotik` runs. The role then stops the
+  container, the router pulls the new image, and the role starts it again and
+  waits for its health check.
+- **Running the role while Pi-hole is down**: the Taskfile reads passwords from
+  OpenBao by name, and that name only resolves to the LAN through Pi-hole. The
+  router therefore carries its own record for `openbao.kirillorlov.pro`; if
+  even that fails, add `192.168.179.12 openbao.kirillorlov.pro` to
+  `/etc/hosts` for the run.
+- Tailnet devices use Pi-hole through its LAN address and the subnet routes
+  (`inventory/group_vars/headscale.yaml`); the container has no tailnet
+  address.
+
 Secrets are in OpenBao at `secret/mikrotik`: `ansible_password`,
 `hugin_password` and `lease_macs` (JSON, lease name -> MAC address; MACs stay
-out of this public repo).
+out of this public repo). Pi-hole's web/API password is `secret/pihole`.
 
 ### One-time bootstrap (already done; needed again after a reset)
 
@@ -233,7 +261,11 @@ contains.
    `/system reset-configuration no-defaults=yes skip-backup=yes run-after-reset=mikrotik.rsc`.
    A new device answers on 192.168.88.1 with the login printed on its label.
 4. Repeat the bootstrap above, commit the new `router-ca.crt`, then
-   `task ansible:mikrotik`.
+   `task ansible:mikrotik`. That also recreates the Pi-hole container; until
+   it is up nothing answers on 192.168.178.2, so give the machine you run it
+   from another resolver and the `/etc/hosts` line for OpenBao.
+5. Pi-hole starts with the default adlist. external-dns restores the local
+   DNS records on its next sync.
 
 On a different model the interface names differ; then start from the default
 configuration instead, set the LAN address and WiFi by hand (both are in the
