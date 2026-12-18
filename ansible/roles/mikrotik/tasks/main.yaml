@@ -46,6 +46,12 @@
     data:
       - enabled: false
 
+# --- Pi-hole ----------------------------------------------------------------
+
+- name: Pi-hole container
+  tags: [pihole]
+  ansible.builtin.import_tasks: pihole.yaml
+
 # --- DNS --------------------------------------------------------------------
 
 - name: Do not take resolvers from the Speedport's DHCP
@@ -69,14 +75,16 @@
     data:
       - allow-remote-requests: true
 
-- name: router.lan names the router
+# Names the router answers itself, whichever resolvers it is using. Lease
+# names (<host>.lan) are added to the same table by the DHCP server; those are
+# dynamic and not touched here.
+- name: Static DNS records on the router
   tags: [dns]
-  community.routeros.api_find_and_modify:
+  community.routeros.api_modify:
     path: ip dns static
-    find:
-      name: router.lan
-    values:
-      address: "{{ mikrotik_host }}"
+    handle_absent_entries: remove
+    handle_entries_content: remove_as_much_as_possible
+    data: "{{ mikrotik_dns_static }}"
 
 # The router resolves through Pi-hole, and through public resolvers while
 # Pi-hole does not answer. RouterOS keeps using a fallback after the first
@@ -106,6 +114,23 @@
           :if ([:tostr [/ip dns get servers]] != [:tostr [:toarray $want]]) do={
           /ip dns set servers=$want; /ip dns cache flush;
           :log warning ("DNS resolvers set to " . $want) }
+
+# --- time -------------------------------------------------------------------
+
+- name: Router keeps time from public NTP servers
+  tags: [ntp]
+  community.routeros.api_modify:
+    path: system ntp client
+    data:
+      - enabled: true
+        servers: "{{ mikrotik_ntp_servers | join(',') }}"
+
+- name: Router serves time to the LAN
+  tags: [ntp]
+  community.routeros.api_modify:
+    path: system ntp server
+    data:
+      - enabled: true
 
 # --- DHCP -------------------------------------------------------------------
 # The entries keep their default-configuration names, so the same tasks work

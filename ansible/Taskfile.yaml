@@ -51,6 +51,7 @@ tasks:
       - &mikrotik_env |
         export MIKROTIK_PASSWORD=$(bao kv get -field=ansible_password secret/mikrotik)
         export MIKROTIK_LEASE_MACS=$(bao kv get -field=lease_macs secret/mikrotik)
+        export PIHOLE_PASSWORD=$(bao kv get -field=password secret/pihole)
         ansible-playbook playbooks/mikrotik.yaml {{ .MIKROTIK_ARGS }} {{ .CLI_ARGS }}
     preconditions: &mikrotik_preconditions
       - sh: command -v ansible-playbook
