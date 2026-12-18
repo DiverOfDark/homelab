@@ -178,8 +178,8 @@ API (api-ssl, port 8729); nothing runs on the router. The role owns:
 - IP services: telnet, ftp, plain api and the bandwidth-test server off; ssh,
   www, winbox and api-ssl answer the LAN only.
 - DNS: the router forwards to Pi-hole and ignores the Speedport's resolvers. A
-  netwatch probe switches it to public resolvers while Pi-hole does not answer
-  and back afterwards.
+  netwatch probe picks the resolvers on every run: Pi-hole while it answers,
+  public ones while it does not.
 - DHCP for the LAN: pool, options, fixed leases. Clients get Pi-hole and the
   router as resolvers. Lease host names become `<name>.lan` on the router only.
 - The read-only group for the status page widget.

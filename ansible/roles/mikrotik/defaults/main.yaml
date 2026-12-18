@@ -11,7 +11,7 @@ mikrotik_wan_interface: ether1
 # and is handed out as the second resolver, so clients and cluster nodes keep
 # resolving when Pi-hole is down.
 mikrotik_pihole: 192.168.178.2
-# Used by the router only while Pi-hole does not answer (netwatch below).
+# Used by the router only while Pi-hole does not answer (netwatch probe).
 # No ad blocking and no internal names then: *.kirillorlov.pro resolves to the
 # public edge, which still works.
 mikrotik_dns_fallback: [1.1.1.1, 9.9.9.9]

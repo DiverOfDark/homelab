@@ -59,15 +59,15 @@
     require_matches_min: 1
     require_matches_max: 1
 
-# netwatch (below) swaps the resolvers while Pi-hole is down; a run during an
-# outage puts Pi-hole back, and netwatch corrects it on the next state change.
-- name: Router resolves through Pi-hole
+# Which resolvers the router uses is decided by the netwatch probe below, on
+# every probe, so it is deliberately not set here: a run during a Pi-hole
+# outage must not put the dead resolver back.
+- name: Router answers DNS for the LAN
   tags: [dns]
   community.routeros.api_modify:
     path: ip dns
     data:
-      - servers: "{{ mikrotik_pihole }}"
-        allow-remote-requests: true
+      - allow-remote-requests: true
 
 - name: router.lan names the router
   tags: [dns]
@@ -78,9 +78,12 @@
     values:
       address: "{{ mikrotik_host }}"
 
-# RouterOS keeps using a fallback resolver after the first one recovers, so
-# the switch is made explicitly in both directions.
-- name: Fall back to public resolvers while Pi-hole is down
+# The router resolves through Pi-hole, and through public resolvers while
+# Pi-hole does not answer. RouterOS keeps using a fallback after the first
+# resolver recovers, so the choice is made explicitly. test-script runs after
+# every probe (up-/down-script only on a change of state), which also repairs
+# a wrong setting within one interval; it writes only when the value differs.
+- name: Resolver selection follows Pi-hole's health
   tags: [dns]
   community.routeros.api_modify:
     path: tool netwatch
@@ -97,8 +100,12 @@
         record-type: A
         interval: 10s
         timeout: 2s
-        up-script: "/ip dns set servers={{ mikrotik_pihole }}; /ip dns cache flush"
-        down-script: "/ip dns set servers={{ mikrotik_dns_fallback | join(',') }}; /ip dns cache flush"
+        test-script: >-
+          :local want "{{ mikrotik_pihole }}";
+          :if ($status = "down") do={ :set want "{{ mikrotik_dns_fallback | join(',') }}" };
+          :if ([:tostr [/ip dns get servers]] != [:tostr [:toarray $want]]) do={
+          /ip dns set servers=$want; /ip dns cache flush;
+          :log warning ("DNS resolvers set to " . $want) }
 
 # --- DHCP -------------------------------------------------------------------
 # The entries keep their default-configuration names, so the same tasks work
