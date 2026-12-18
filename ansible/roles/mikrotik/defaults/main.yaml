@@ -25,6 +25,10 @@ mikrotik_pihole_env:
   DNSMASQ_USER: root
   FTLCONF_files_database: /ram/pihole-FTL.db
   FTLCONF_database_maxDBdays: "3"
+  # No text query log (pihole.log): it grows by tens of MB a day and would
+  # fill the RAM disk. The query log in the web UI comes from the database
+  # and is not affected. Upper case for the reason given at the NTP settings.
+  FTLCONF_dns_queryLogging: "FALSE"
   FTLCONF_dns_listeningMode: ALL
   FTLCONF_dns_upstreams: 1.1.1.1;1.0.0.1
   FTLCONF_dns_domain_name: kirillorlov.pro
