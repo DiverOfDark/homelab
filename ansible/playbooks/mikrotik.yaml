@@ -1,0 +1,36 @@
+# The LAN router. Run from the ansible/ directory inside the nix dev shell:
+#
+#   task mikrotik-plan    # --check --diff
+#   task mikrotik
+#
+# RouterOS has no Python, so nothing runs on the router: the modules run here
+# and talk to its API over TLS. The login is the `ansible` RouterOS user; its
+# password and the lease MACs come from OpenBao through the Taskfile.
+---
+- name: MikroTik hAP be³ — LAN router
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  # Nothing to pipeline to a remote interpreter; mitogen has no business here.
+  strategy: linear
+  vars:
+    # librouteros lives in the dev shell's Python, not in /usr/bin/python3.
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+  module_defaults:
+    group/community.routeros.api:
+      hostname: "{{ mikrotik_host }}"
+      username: "{{ lookup('env', 'MIKROTIK_USERNAME') | default('ansible', true) }}"
+      password: "{{ lookup('env', 'MIKROTIK_PASSWORD') }}"
+      tls: true
+      validate_certs: true
+      validate_cert_hostname: true
+      ca_path: "{{ playbook_dir }}/../roles/mikrotik/files/router-ca.crt"
+  pre_tasks:
+    - name: Fail if the router password is missing
+      ansible.builtin.assert:
+        that: lookup('env', 'MIKROTIK_PASSWORD') | length > 0
+        fail_msg: "Export MIKROTIK_PASSWORD from OpenBao first (task mikrotik does it)."
+        quiet: true
+      tags: [always]
+  roles:
+    - mikrotik

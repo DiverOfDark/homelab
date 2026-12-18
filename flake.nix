@@ -72,9 +72,10 @@
             # a python env together with mitogen so the mitogen_linear
             # strategy plugin (ansible/ansible.cfg) can import it — a separate
             # pkgs.ansible would not see mitogen's libs. Playbooks use only
-            # ansible.builtin modules, so core (no community collections)
-            # suffices.
-            (pkgs.python3.withPackages (ps: with ps; [ ansible-core mitogen ]))
+            # ansible.builtin modules; the one exception is the mikrotik role,
+            # which needs community.routeros (taken from the `ansible` bundle)
+            # and its RouterOS API client, librouteros.
+            (pkgs.python3.withPackages (ps: with ps; [ ansible-core ansible mitogen librouteros ]))
 
             # Container tooling
             peelboxPkg

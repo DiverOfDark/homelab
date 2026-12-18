@@ -83,6 +83,25 @@ spec:
                     key: trackhound
                     property: openai_api_key
 
+          # Password of the read-only RouterOS user for the MikroTik widget.
+          - apiVersion: external-secrets.io/v1
+            kind: ExternalSecret
+            metadata:
+              name: mikrotik-readonly
+            spec:
+              secretStoreRef:
+                name: openbao-store
+                kind: ClusterSecretStore
+              refreshInterval: 1h
+              target:
+                name: mikrotik-readonly
+                creationPolicy: Owner
+              data:
+                - secretKey: password
+                  remoteRef:
+                    key: mikrotik
+                    property: hugin_password
+
           - apiVersion: gitimage.dev/v1alpha1
             kind: GitImage
             metadata:
@@ -148,6 +167,8 @@ spec:
             names: [paperless-secret]
           - namespace: prometheus
             names: [grafana-admin-credentials]
+          - namespace: hugin
+            names: [mikrotik-readonly]
 
         config:
           title: Kirill Orlov HomeLab
@@ -183,14 +204,21 @@ spec:
                   abbr: GH
                   href: https://github.com/
           services:
-            # No widget yet: the RouterOS REST API needs a login. Until a
-            # read-only user exists the card only shows whether the router
-            # answers (hugin reaches the LAN over the tailnet subnet routes).
+            # Read-only RouterOS user `hugin` (ansible/README.md); hugin reaches
+            # the LAN over the tailnet subnet routes.
             - group: Infra
               name: MikroTik
               href: http://192.168.178.1/
               icon: https://raw.githubusercontent.com/homarr-labs/dashboard-icons/refs/heads/main/svg/mikrotik.svg
               description: hAP be³ LAN router
+              widget:
+                type: mikrotik
+                params:
+                  url: http://192.168.178.1
+                  username: hugin
+                  hint: "MikroTik RouterOS 7 REST API over plain HTTP, basic auth with the username parameter and the password credential. Every value comes back as a string. GET /rest/system/resource (uptime like \"1d21h56m10s\", cpu-load in percent, free-memory and total-memory in bytes), /rest/system/health (array; the entry named cpu-temperature has value in degrees Celsius), /rest/ip/dhcp-client (array; status \"bound\" means the uplink to the fibre modem is up), /rest/interface/wifi/registration-table (array with one entry per WiFi client: use only its length) and /rest/tool/netwatch (array; the entry whose host is pi.hole has status \"up\" or \"down\", down means the router switched to public DNS because Pi-hole does not answer). Show uptime, CPU load, memory used in percent, CPU temperature and the number of WiFi clients. Uplink not bound = error; netwatch down = warn; CPU temperature at or above 90 = warn, at or above 100 = error (this model idles around 75). Never show MAC addresses, serial numbers, public IPs, SSIDs or host names of clients."
+                secrets:
+                  password: { namespace: hugin, name: mikrotik-readonly, key: password }
             # The Speedport is upstream of the MikroTik on 192.168.2.0/24, which
             # is not routed over the tailnet, so hugin (on the edge node) cannot
             # reach it: no probe, and the widget reads speedport-exporter, which

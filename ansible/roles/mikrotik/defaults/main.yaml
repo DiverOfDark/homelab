@@ -1,0 +1,50 @@
+# MikroTik hAP be³ — the LAN router. Everything here is applied through the
+# RouterOS API (api-ssl, 8729) from the machine running ansible; see
+# playbooks/mikrotik.yaml for the connection settings.
+
+mikrotik_host: 192.168.178.1
+mikrotik_lan: 192.168.178.0/23
+mikrotik_lan_interface: bridge
+mikrotik_wan_interface: ether1
+
+# Pi-hole (alfheimr) is the resolver for the LAN. The router forwards to it
+# and is handed out as the second resolver, so clients and cluster nodes keep
+# resolving when Pi-hole is down.
+mikrotik_pihole: 192.168.178.2
+# Used by the router only while Pi-hole does not answer (netwatch below).
+# No ad blocking and no internal names then: *.kirillorlov.pro resolves to the
+# public edge, which still works.
+mikrotik_dns_fallback: [1.1.1.1, 9.9.9.9]
+
+# IP services. Management stays reachable from the LAN only (tailnet clients
+# arrive NATed to a node's LAN address). api-ssl is what ansible itself uses;
+# its certificate is created once by hand (ansible/README.md).
+mikrotik_services:
+  - { name: telnet, disabled: true }
+  - { name: ftp, disabled: true }
+  - { name: api, disabled: true }
+  - { name: api-ssl, disabled: false, certificate: router }
+  - { name: ssh, disabled: false }
+  - { name: www, disabled: false }
+  - { name: winbox, disabled: false }
+# Source addresses the enabled services answer to.
+mikrotik_services_available_from: "{{ mikrotik_lan }}"
+
+# DHCP for the LAN (moved here from Pi-hole 2026-12-18: the router is up
+# whenever the network is).
+mikrotik_dhcp_pool: 192.168.178.100-192.168.178.254
+mikrotik_dhcp_lease_time: 1d
+mikrotik_dhcp_domain: kirillorlov.pro
+mikrotik_dhcp_dns: ["{{ mikrotik_pihole }}", "{{ mikrotik_host }}"]
+mikrotik_dhcp_ntp: ["{{ mikrotik_pihole }}"]
+
+# Fixed leases. The MAC addresses are not in this (public) repo: they come
+# from OpenBao, secret/mikrotik field lease_macs, a JSON object name -> MAC.
+mikrotik_static_leases:
+  # phos reaches ComfyUI on this desktop by address (k3s-apps/phos.yaml).
+  - { name: comfyui, address: 192.168.178.126 }
+
+# The encrypted config export (repo root /backups), fetched over SSH as this
+# RouterOS user with the operator's own SSH key.
+mikrotik_export_file: "{{ playbook_dir }}/../../backups/mikrotik.rsc.sops"
+mikrotik_ssh_user: ansible

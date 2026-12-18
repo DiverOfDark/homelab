@@ -35,6 +35,7 @@ nodes:
       wwid: "eui.e8238fa6bf530001001b448b4340ccda"
     nameservers:
       - 192.168.178.2
+      - 192.168.178.1 # MikroTik: forwards to Pi-hole, public resolvers while it is down
     networkInterfaces:
       - interface: enp3s0
         addresses:
@@ -92,6 +93,7 @@ nodes:
       wwid: "naa.5001b448c1c85795"
     nameservers:
       - 192.168.178.2
+      - 192.168.178.1 # MikroTik: forwards to Pi-hole, public resolvers while it is down
     networkInterfaces:
       - interface: enp3s0
         addresses:
@@ -124,6 +126,7 @@ nodes:
       wwid: "naa.5001b448c8cb5347"
     nameservers:
       - 192.168.178.2
+      - 192.168.178.1 # MikroTik: forwards to Pi-hole, public resolvers while it is down
     networkInterfaces:
       - interface: enp2s0
         addresses:
@@ -155,6 +158,7 @@ nodes:
       wwid: "naa.5001b448c8ca8b75"
     nameservers:
       - 192.168.178.2
+      - 192.168.178.1 # MikroTik: forwards to Pi-hole, public resolvers while it is down
     networkInterfaces:
       - interface: enp3s0
         addresses:
