@@ -10,6 +10,14 @@
 #    namespace is gone AND no PodVolumeBackup/DataUpload references it (i.e.
 #    every Velero backup containing it has expired). Its BackupRepository CRs
 #    are deleted first so maintenance can't recreate files mid-purge.
+#  - Incomplete Kopia snapshots in the repositories of live namespaces: every
+#    canceled/failed Velero upload leaves "incomplete" snapshot manifests
+#    (checkpoints). Velero only deletes the snapshots of its own completed
+#    backups, and Kopia treats everything an incomplete manifest points at as
+#    referenced, so maintenance never reclaims it. On 2026-12-18 79 of them
+#    (the oldest nine months old) pinned yggdrasil's bucket at its quota, which
+#    canceled more uploads. Those older than INCOMPLETE_DAYS are deleted here;
+#    Velero's own repository maintenance frees the data on its next full runs.
 #
 # DRY_RUN=true only logs what would be deleted.
 apiVersion: batch/v1
@@ -54,6 +62,16 @@ spec:
                 capabilities: {drop: ["ALL"]}
               volumeMounts:
                 - {name: tools, mountPath: /tools}
+            # Same for kopia (static binary); keep it close to the version Velero embeds.
+            - name: kopia-bin
+              image: kopia/kopia:0.21.1
+              command: ["cp", "/bin/kopia", "/tools/kopia"]
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: ["ALL"]}
+              volumeMounts:
+                - {name: tools, mountPath: /tools}
           containers:
             - name: cleanup
               image: alpine/k8s:1.37.3
@@ -68,7 +86,8 @@ spec:
               args:
                 - |
                   set -uo pipefail
-                  R=/tools/rclone; now=$(date +%s)
+                  R=/tools/rclone; now=$(date +%s); failed=0
+                  K="/tools/kopia --config-file=/tmp/kopia/repo.config"
                   act() { if [ "$DRY_RUN" = false ]; then echo "DELETE: $*"; "$@"; else echo "DRY-RUN would: $*"; fi; }
                   die() { echo "ABORT: $*"; exit 1; }
                   # Newest object time under a barman prefix. A full recursive listing of a
@@ -85,6 +104,41 @@ spec:
                     done
                     echo "$best"
                   }
+
+                  # Deletes the incomplete snapshots older than $cutoff from one Velero Kopia
+                  # repository. Endpoint and keys come from the rclone remote of the same
+                  # bucket. Deleting a snapshot manifest is an ordinary repository write, so
+                  # it is safe while Velero backs up or maintains the repository; the age
+                  # limit keeps the checkpoints of an upload that is still running.
+                  kerr() { tail -1 /tmp/kopia/out | sed 's/\x1b\[[0-9;]*m//g'; }  # last line, colours stripped
+                  prune_incomplete() { # <bsl> <remote> <bucket> <namespace>
+                    local u=${2^^} ep ak sk rg host tls=() ro=() ids id n=0
+                    ep=RCLONE_CONFIG_${u}_ENDPOINT; ak=RCLONE_CONFIG_${u}_ACCESS_KEY_ID
+                    sk=RCLONE_CONFIG_${u}_SECRET_ACCESS_KEY; rg=RCLONE_CONFIG_${u}_REGION
+                    host=${!ep#*://}; host=${host%/}
+                    [[ ${!ep} == http://* ]] && tls=(--disable-tls)
+                    [ "$DRY_RUN" = false ] || ro=(--readonly)
+                    rm -rf /tmp/kopia /tmp/.cache/kopia; mkdir -p /tmp/kopia
+                    if ! AWS_ACCESS_KEY_ID=${!ak} AWS_SECRET_ACCESS_KEY=${!sk} $K repository connect s3 \
+                         --bucket="$3" --prefix="kopia/$4/" --endpoint="$host" --region="${!rg}" "${tls[@]}" "${ro[@]}" \
+                         --cache-directory=/tmp/kopia/cache --override-username=default --override-hostname=default \
+                         >/tmp/kopia/out 2>&1; then
+                      echo "WARN $1/kopia/$4: connect failed: $(kerr)"; failed=1; return
+                    fi
+                    if ! ids=$($K snapshot list --all --incomplete --max-results=0 --json 2>/tmp/kopia/out |
+                         jq -r --arg c "$cutoff" '.[] | select((.incomplete // "") != "" and .startTime < $c) | .id'); then
+                      echo "WARN $1/kopia/$4: listing snapshots failed: $(kerr)"; failed=1; return
+                    fi
+                    for id in $ids; do
+                      n=$((n + 1)); [ "$DRY_RUN" = false ] || continue
+                      $K snapshot delete "$id" --delete >/tmp/kopia/out 2>&1 ||
+                        { echo "WARN $1/kopia/$4: deleting $id failed: $(kerr)"; failed=1; }
+                    done
+                    [ "$n" = 0 ] && return
+                    if [ "$DRY_RUN" = false ]; then echo "DELETED: $n incomplete snapshots older than ${INCOMPLETE_DAYS}d in $1/kopia/$4"
+                    else echo "DRY-RUN would delete: $n incomplete snapshots older than ${INCOMPLETE_DAYS}d in $1/kopia/$4"; fi
+                  }
+                  cutoff=$(date -u -d "@$((now - INCOMPLETE_DAYS * 86400))" +%Y-%m-%dT%H:%M:%SZ)
 
                   kubectl get clusters.postgresql.cnpg.io -A -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name}{"\n"}{end}' > /tmp/clusters || die "list clusters"
                   kubectl get ns -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' > /tmp/ns || die "list namespaces"
@@ -115,18 +169,25 @@ spec:
                   for loc in yggdrasil:ygg:ceph-backups bunny:bunny:diverofdark-homelab-backups; do
                     bsl=${loc%%:*}; rest=${loc#*:}; remote=${rest%%:*}; bucket=${rest#*:}
                     for ns in $($R lsf "$remote:$bucket/kopia" --dirs-only); do ns=${ns%/}
-                      grep -qx "$ns" /tmp/ns && continue
+                      if grep -qx "$ns" /tmp/ns; then prune_incomplete "$bsl" "$remote" "$bucket" "$ns"; continue; fi
                       if grep -qx "$ns" /tmp/refns; then echo "keep $bsl/kopia/$ns: namespace gone, still referenced by a backup"; continue; fi
                       echo "orphan $bsl/kopia/$ns"
                       act kubectl -n velero delete backuprepositories.velero.io -l "velero.io/volume-namespace=$ns,velero.io/storage-location=$bsl" --ignore-not-found
                       act $R purge "$remote:$bucket/kopia/$ns"
                     done
                   done
+                  rm -rf /tmp/kopia /tmp/.cache/kopia
+                  [ "$failed" = 0 ] || die "some Kopia repositories could not be cleaned (see WARN lines)"
                   echo "done"
               env:
                 - {name: DRY_RUN, value: "false"}
                 - {name: GRACE_DAYS, value: "14"}
+                - {name: INCOMPLETE_DAYS, value: "7"}
                 - {name: HOME, value: /tmp}
+                - {name: KOPIA_CHECK_FOR_UPDATES, value: "false"}
+                # Velero's repository password; every Kopia repository uses the same one.
+                - name: KOPIA_PASSWORD
+                  valueFrom: {secretKeyRef: {name: backup-s3-credentials, key: velero_repo_password}}
                 - {name: RCLONE_CONFIG_YGG_TYPE, value: s3}
                 - {name: RCLONE_CONFIG_YGG_PROVIDER, value: Other}
                 - {name: RCLONE_CONFIG_YGG_ENDPOINT, value: "http://yggdrasil.ts.kirillorlov.pro:3900"}
