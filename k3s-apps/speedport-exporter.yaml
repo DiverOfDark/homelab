@@ -17,7 +17,9 @@ spec:
     path: charts/speedport-exporter
     helm:
       valuesObject:
-        routerUrl: http://192.168.178.1
+        # The Speedport sits upstream of the MikroTik (192.168.178.1) on its own
+        # transfer network; the home nodes reach it through their default route.
+        routerUrl: http://192.168.2.1
         # GitImage (defined below) builds the image from the repo's master
         # branch; its webhook swaps in the built digest and rolls the
         # Deployment on each new build.

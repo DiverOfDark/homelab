@@ -183,16 +183,29 @@ spec:
                   abbr: GH
                   href: https://github.com/
           services:
+            # No widget yet: the RouterOS REST API needs a login. Until a
+            # read-only user exists the card only shows whether the router
+            # answers (hugin reaches the LAN over the tailnet subnet routes).
+            - group: Infra
+              name: MikroTik
+              href: http://192.168.178.1/
+              icon: https://raw.githubusercontent.com/homarr-labs/dashboard-icons/refs/heads/main/svg/mikrotik.svg
+              description: hAP be³ LAN router
+            # The Speedport is upstream of the MikroTik on 192.168.2.0/24, which
+            # is not routed over the tailnet, so hugin (on the edge node) cannot
+            # reach it: no probe, and the widget reads speedport-exporter, which
+            # runs at home and polls the router's status API.
             - group: Infra
               name: Speedport
-              href: http://192.168.178.1/
+              href: http://192.168.2.1/
               icon: https://raw.githubusercontent.com/homarr-labs/dashboard-icons/refs/heads/main/svg/telekom.svg
-              description: Telekom FTTH router
+              description: Telekom FTTH modem
+              probe: false
               widget:
                 type: speedport
                 params:
-                  url: http://192.168.178.1/
-                  hint: "Speedport 7 (Askey, GPON fibre). No login needed: GET api/getRouterStatus (internetStatus, broadbandStatus), api/getWanType (optical_link_status, rx_signal_level like \"-26,78 dBm\" with a decimal comma, internet_status_downstream/upstream = line rate) and api/getDeviceInfo (uptime like \"0 d, 2H:34M\"). Show internet status, optical rx level, line rate and uptime. Internet or optical link not Up = error; rx level at or below -27 dBm = warn, at or below -28 dBm = error (GPON class B+ sensitivity). Never show serial numbers, MAC addresses, public IPs, SSIDs or phone numbers."
+                  url: http://speedport-exporter.speedport-exporter.svc.cluster.local:9877
+                  hint: "This is a Prometheus exporter for a Speedport 7 (Askey, GPON fibre), not the router itself: GET /metrics, plain Prometheus text, no login. Gauges: speedport_up (0 = exporter cannot reach the router), speedport_internet_up, speedport_broadband_up, speedport_optical_link_up, speedport_optical_rx_power_dbm, speedport_downstream_line_rate_bits, speedport_upstream_line_rate_bits, speedport_uptime_seconds. Show internet status, optical rx level in dBm, line rate and uptime. speedport_up 0, internet down or optical link down = error; internet up while broadband is down = warn (LTE fallback); rx level at or below -27 dBm = warn, at or below -28 dBm = error (GPON class B+ sensitivity). Never show the labels of speedport_info, serial numbers, MAC addresses, public IPs, SSIDs or phone numbers."
             - group: Infra
               name: Pihole
               href: http://192.168.178.2/
