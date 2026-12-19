@@ -64,7 +64,7 @@ spec:
                 - {name: tools, mountPath: /tools}
             # Same for kopia (static binary); keep it close to the version Velero embeds.
             - name: kopia-bin
-              image: kopia/kopia:0.21.1
+              image: kopia/kopia:0.23.1
               command: ["cp", "/bin/kopia", "/tools/kopia"]
               securityContext:
                 allowPrivilegeEscalation: false
