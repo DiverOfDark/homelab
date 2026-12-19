@@ -148,10 +148,6 @@ spec:
                 storageClass: ceph-block
                 accessMode: ReadWriteOnce
                 size: 5Gi
-              trivy:
-                storageClass: ceph-block
-                accessMode: ReadWriteOnce
-                size: 5Gi
 
           # External Postgres via CloudNativePG (k3s-apps/harbor/cluster.yaml).
           # The chart reads the `password` key from the CNPG-generated secret.
@@ -177,20 +173,10 @@ spec:
           existingSecretAdminPasswordKey: HARBOR_ADMIN_PASSWORD
           existingSecretSecretKey: harbor-secrets
 
+          # No scanner in Harbor: Trivy Operator (trivy-operator.yaml) scans what
+          # actually runs in the cluster, so the bundled adapter only duplicated it.
           trivy:
-            enabled: true
-            replicas: 2
-            affinity:
-              podAntiAffinity:
-                preferredDuringSchedulingIgnoredDuringExecution:
-                  - weight: 100
-                    podAffinityTerm:
-                      topologyKey: kubernetes.io/hostname
-                      labelSelector:
-                        matchLabels:
-                          app: harbor
-                          component: trivy
-                          release: harbor
+            enabled: false
 
           metrics:
             enabled: true
