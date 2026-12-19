@@ -1,0 +1,193 @@
+# Weekly check that every off-site backup object on bunny can still be read.
+#
+# Bunny's S3 endpoint silently loses object bodies: the key stays in LIST and
+# answers HEAD with the right size, but GET returns 404 (found 2026-12-19: 87 of
+# 66k objects in the Velero zone, 35 of 25k in the CNPG zone, uploaded anywhere
+# between May and December). Nothing else notices:
+#   - cnpg-offsite-sync compares sizes only, so it never re-uploads such a key;
+#   - Kopia trusts its index, and its maintenance never reads the data packs.
+#
+# For each zone this lists every key and requests its first byte, re-tests
+# every 404 a minute later, and fails the Job when an unreadable object remains.
+#   - CNPG zone: a mirror of yggdrasil's cnpg-backups, so unreadable keys are
+#     re-uploaded from there first (a PUT over the key makes it readable again).
+#   - Velero zone: there is no second copy of a Kopia blob. A lost p*/q* blob
+#     means the files stored in it cannot be restored from bunny. The repair
+#     writes the same chunks again from the yggdrasil repository of that
+#     namespace: delete the dead blob, list the affected files with
+#     `kopia snapshot verify --verify-files-percent=0`, take the chunk at the
+#     same offset of the same file on yggdrasil, `kopia content delete` the lost
+#     contents, snapshot the staged chunks, then delete the index blob that
+#     `content delete` wrote (a deleted content that a snapshot still
+#     references makes full maintenance fail). Lost _log_ blobs and superseded
+#     index blobs carry no backup data and can simply be deleted.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: offsite-readability-scan
+  namespace: backups
+spec:
+  # Saturday evening: clear of the 00:00 and 12:00 Velero runs, the 06:30 CNPG
+  # sync and Sunday's backup-orphan-cleanup.
+  schedule: "0 18 * * 6"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 3
+  startingDeadlineSeconds: 3600
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 7200
+      template:
+        spec:
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          volumes:
+            - name: tools
+              emptyDir: {}
+            - name: tmp
+              emptyDir: {}
+          initContainers:
+            # alpine/k8s has bash/curl/jq but no rclone; borrow the static binary.
+            - name: rclone-bin
+              image: rclone/rclone:1.76.1
+              command: ["cp", "/usr/local/bin/rclone", "/tools/rclone"]
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: ["ALL"]}
+              volumeMounts:
+                - {name: tools, mountPath: /tools}
+          containers:
+            - name: scan
+              image: alpine/k8s:1.37.3
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: ["ALL"]}
+              volumeMounts:
+                - {name: tools, mountPath: /tools}
+                - {name: tmp, mountPath: /tmp}
+              command: ["/bin/bash", "-c"]
+              args:
+                - |
+                  set -uo pipefail
+                  export LC_ALL=C
+                  R=/tools/rclone; rc=0
+                  # probe <remote> <bucket> <keys file> <parallel>: prints "<http code> <key>" per key.
+                  # One curl for the whole list (connection reuse); the credentials reach it on
+                  # stdin, not argv. max-filesize is a guard in case the range is ever ignored.
+                  # No --max-time: with --parallel its clock also runs for the queued transfers,
+                  # so everything not started within the limit fails.
+                  probe() {
+                    local u=${1^^} ep ak sk rg
+                    ep=RCLONE_CONFIG_${u}_ENDPOINT; ak=RCLONE_CONFIG_${u}_ACCESS_KEY_ID
+                    sk=RCLONE_CONFIG_${u}_SECRET_ACCESS_KEY; rg=RCLONE_CONFIG_${u}_REGION
+                    { printf 'user = "%s:%s"\naws-sigv4 = "aws:amz:%s:s3"\nrange = "0-0"\nmax-filesize = 1048576\n' "${!ak}" "${!sk}" "${!rg}"
+                      jq -Rr --arg b "${!ep%/}/$2/" '"url = \"\($b)\(split("/") | map(@uri) | join("/"))\"\noutput = \"/dev/null\""' "$3"
+                    } | curl -s -K - --parallel --parallel-max "$4" --connect-timeout 20 --speed-limit 1 --speed-time 60 -w '%{http_code} %{urlnum}\n' |
+                      awk 'NR == FNR { k[NR - 1] = $0; next } { print $1, k[$2] }' "$3" -
+                  }
+                  # scan <remote> <bucket>: leaves the unreadable keys in /tmp/<remote>/lost.
+                  scan() {
+                    local d=/tmp/$1 par=$PARALLEL pass n; mkdir -p "$d"; : > "$d/lost"; : > "$d/maybe"
+                    if ! $R lsf -R --files-only --fast-list --format sp --separator '|' "$1:$2" > "$d/all"; then
+                      echo "FAILED: cannot list $1:$2"; rc=1; return
+                    fi
+                    # An empty object has no first byte to ask for.
+                    grep -v '^0|' "$d/all" | cut -d'|' -f2- > "$d/todo"; n=$(wc -l < "$d/todo")
+                    # bunny throttles with 503 (and answers the odd 500): ask again for whatever
+                    # got no verdict, more gently each pass.
+                    for pass in 1 2 3 4 5 6; do
+                      probe "$1" "$2" "$d/todo" "$par" > "$d/out"
+                      grep '^404 ' "$d/out" | cut -d' ' -f2- >> "$d/maybe"
+                      grep -Ev '^(20[06]|404) ' "$d/out" > "$d/unknown"; cut -d' ' -f2- "$d/unknown" > "$d/todo"
+                      [ -s "$d/todo" ] || break
+                      sleep 60; par=$(( par > 4 ? par / 2 : 2 ))
+                    done
+                    # A throttled endpoint also answers 404 for a few healthy objects, and Kopia or
+                    # barman may have deleted a key since the listing: only a key that is still
+                    # listed and still 404 a minute later counts.
+                    if [ -s "$d/maybe" ]; then
+                      sleep 60
+                      $R lsf -R --files-only --fast-list "$1:$2" | sort | comm -12 - <(sort "$d/maybe") > "$d/retry"
+                      probe "$1" "$2" "$d/retry" 2 > "$d/out"
+                      grep '^404 ' "$d/out" | cut -d' ' -f2- > "$d/lost"
+                      grep -Ev '^(20[06]|404) ' "$d/out" >> "$d/unknown"
+                    fi
+                    if [ -s "$d/unknown" ]; then
+                      echo "FAILED: $(wc -l < "$d/unknown") objects in $1:$2 could not be checked (HTTP $(cut -d' ' -f1 "$d/unknown" | sort -u | xargs))"; rc=1
+                    fi
+                    echo "$1:$2: $n objects, $(wc -l < "$d/lost") unreadable"
+                  }
+
+                  scan bunny diverofdark-homelab-backups
+                  scan bunnycnpg diverofdark-homelab-cnpg
+
+                  d=/tmp/bunnycnpg
+                  if [ -s $d/lost ]; then
+                    # Keys that barman's retention already removed on yggdrasil are not a loss:
+                    # the next cnpg-offsite-sync deletes them on bunny as well.
+                    $R lsf -R --files-only --no-traverse --files-from $d/lost ygg:cnpg-backups | sort > $d/have
+                    comm -13 $d/have $d/lost | sed 's|^|expired on yggdrasil, left to cnpg-offsite-sync: bunnycnpg:diverofdark-homelab-cnpg/|'
+                    if [ "$REUPLOAD" = true ] && [ -s $d/have ]; then
+                      $R copy ygg:cnpg-backups bunnycnpg:diverofdark-homelab-cnpg --files-from $d/have --no-traverse --ignore-times --transfers 4 ||
+                        echo "WARN: re-upload from yggdrasil reported errors"
+                      probe bunnycnpg diverofdark-homelab-cnpg $d/have 2 > $d/after
+                      grep -E '^20[06] ' $d/after | cut -d' ' -f2- | sed 's|^|RE-UPLOADED: bunnycnpg:diverofdark-homelab-cnpg/|'
+                      grep -Ev '^20[06] ' $d/after | cut -d' ' -f2- > $d/lost
+                    else
+                      cp $d/have $d/lost
+                    fi
+                  fi
+
+                  sed 's|^|UNREADABLE: bunny:diverofdark-homelab-backups/|' /tmp/bunny/lost
+                  sed 's|^|UNREADABLE: bunnycnpg:diverofdark-homelab-cnpg/|' /tmp/bunnycnpg/lost
+                  if [ -s /tmp/bunny/lost ] || [ -s /tmp/bunnycnpg/lost ]; then
+                    echo "ABORT: bunny lists objects it cannot serve (see the header of offsite-readability-scan.yaml)"; exit 1
+                  fi
+                  [ "$rc" = 0 ] || exit 1
+                  echo "done"
+              env:
+                # Re-upload unreadable CNPG objects from yggdrasil; false only reports them.
+                - {name: REUPLOAD, value: "true"}
+                # Requests in flight for the first pass (about 200 requests/s, six minutes
+                # for 66k objects). At 32 bunny answers 503 for two thirds of them.
+                - {name: PARALLEL, value: "8"}
+                - {name: HOME, value: /tmp}
+                - {name: RCLONE_CONFIG_YGG_TYPE, value: s3}
+                - {name: RCLONE_CONFIG_YGG_PROVIDER, value: Other}
+                - {name: RCLONE_CONFIG_YGG_ENDPOINT, value: "http://yggdrasil.ts.kirillorlov.pro:3900"}
+                - {name: RCLONE_CONFIG_YGG_REGION, value: us-east-1}
+                - {name: RCLONE_CONFIG_YGG_FORCE_PATH_STYLE, value: "true"}
+                - name: RCLONE_CONFIG_YGG_ACCESS_KEY_ID
+                  valueFrom: {secretKeyRef: {name: backup-s3-credentials, key: yggdrasil_access_key}}
+                - name: RCLONE_CONFIG_YGG_SECRET_ACCESS_KEY
+                  valueFrom: {secretKeyRef: {name: backup-s3-credentials, key: yggdrasil_secret_key}}
+                # "backups" zone: Velero's backups and Kopia repositories.
+                - {name: RCLONE_CONFIG_BUNNY_TYPE, value: s3}
+                - {name: RCLONE_CONFIG_BUNNY_PROVIDER, value: Other}
+                - {name: RCLONE_CONFIG_BUNNY_ENDPOINT, value: "https://de-s3.storage.bunnycdn.com"}
+                - {name: RCLONE_CONFIG_BUNNY_REGION, value: de}
+                - name: RCLONE_CONFIG_BUNNY_ACCESS_KEY_ID
+                  valueFrom: {secretKeyRef: {name: backup-s3-credentials, key: bunny_velero_access_key}}
+                - name: RCLONE_CONFIG_BUNNY_SECRET_ACCESS_KEY
+                  valueFrom: {secretKeyRef: {name: backup-s3-credentials, key: bunny_velero_secret_key}}
+                # "cnpg" zone: the off-site CNPG copies written by cnpg-offsite-sync.
+                - {name: RCLONE_CONFIG_BUNNYCNPG_TYPE, value: s3}
+                - {name: RCLONE_CONFIG_BUNNYCNPG_PROVIDER, value: Other}
+                - {name: RCLONE_CONFIG_BUNNYCNPG_ENDPOINT, value: "https://de-s3.storage.bunnycdn.com"}
+                - {name: RCLONE_CONFIG_BUNNYCNPG_REGION, value: de}
+                - name: RCLONE_CONFIG_BUNNYCNPG_ACCESS_KEY_ID
+                  valueFrom: {secretKeyRef: {name: backup-s3-credentials, key: bunny_cnpg_access_key}}
+                - name: RCLONE_CONFIG_BUNNYCNPG_SECRET_ACCESS_KEY
+                  valueFrom: {secretKeyRef: {name: backup-s3-credentials, key: bunny_cnpg_secret_key}}
+              resources:
+                requests: {cpu: 50m, memory: 128Mi}
+                limits: {memory: 512Mi}
