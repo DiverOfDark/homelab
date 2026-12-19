@@ -1,0 +1,199 @@
+# MikroDash (https://github.com/SecOps-7/MikroDash) as a container on the
+# router: a live web dashboard for the router itself. Like Pi-hole it sits on
+# the LAN bridge with its own address, so the LAN reaches it directly and it
+# reaches the router's API like any other LAN host: no extra NAT or firewall
+# rules.
+#
+# The image (about 215 MB unpacked) and /data (its accounts, the router
+# connection and the history database, which is written all the time) are on
+# the container disk, not on the router's flash: the flash is 512 MB, cannot
+# be replaced, and has no room to unpack a second image next to Pi-hole's.
+# Unpacking goes through the RAM disk from tasks/pihole.yaml.
+#
+# Not done here, because it happens in its web UI: the first administrator
+# account and the connection to the router (ansible/README.md).
+
+# Fails when the card is missing. This model shares every new disk over SMB
+# and DLNA by default.
+- name: Container disk is present and not shared on the network
+  community.routeros.api_find_and_modify:
+    path: disk
+    find:
+      slot: "{{ mikrotik_container_disk }}"
+    values:
+      smb-sharing: false
+      media-sharing: false
+    require_matches_min: "{{ 0 if ansible_check_mode else 1 }}"
+
+- name: MikroDash's network interface
+  community.routeros.api_modify:
+    path: interface veth
+    data:
+      - name: veth-mikrodash
+        comment: MikroDash container
+        address: "{{ mikrotik_mikrodash }}/{{ mikrotik_lan.split('/')[1] }}"
+        gateway: "{{ mikrotik_host }}"
+  register: mikrotik_mikrodash_veth
+
+- name: MikroDash's interface is on the LAN bridge
+  community.routeros.api_modify:
+    path: interface bridge port
+    data:
+      - bridge: "{{ mikrotik_lan_interface }}"
+        interface: veth-mikrodash
+        comment: MikroDash container
+
+- name: MikroDash settings
+  community.routeros.api_modify:
+    path: container envs
+    handle_absent_entries: remove
+    restrict:
+      - field: list
+        values: [mikrodash]
+    data:
+      - list: mikrodash
+        key: TZ
+        value: Europe/Berlin
+  register: mikrotik_mikrodash_envs
+
+- name: MikroDash volume
+  community.routeros.api_modify:
+    path: container mounts
+    handle_absent_entries: remove
+    restrict:
+      - field: list
+        values: [mikrodash]
+    data:
+      - list: mikrodash
+        comment: accounts, router connection, history
+        src: "/{{ mikrotik_container_disk }}/mikrodash/data"
+        dst: /data
+  register: mikrotik_mikrodash_mounts
+
+- name: Look up the container
+  community.routeros.api:
+    path: container
+  register: mikrotik_containers
+  check_mode: false
+
+- name: Note the container's state
+  ansible.builtin.set_fact:
+    mikrotik_mikrodash_current: >-
+      {{ mikrotik_containers.msg | selectattr('name', 'defined')
+         | selectattr('name', 'equalto', 'mikrodash') | list | first | default({}) }}
+
+# A new version or another disk means a new container: the old one is removed
+# first, so a failed pull never leaves two images behind. `tag` names the
+# image that is actually unpacked; it differs from `remote-image` after a
+# failed pull.
+- name: Decide what has to happen to the container
+  ansible.builtin.set_fact:
+    mikrotik_mikrodash_replace: >-
+      {{ mikrotik_mikrodash_current | length > 0 and
+         (mikrotik_mikrodash_current['remote-image'] != mikrotik_mikrodash_image
+          or not (mikrotik_mikrodash_current.tag | default('')).endswith(mikrotik_mikrodash_image)
+          or mikrotik_mikrodash_current['root-dir'] != '/' ~ mikrotik_container_disk ~ '/mikrodash/root') }}
+    mikrotik_mikrodash_restart: >-
+      {{ mikrotik_mikrodash_current | length > 0 and
+         (mikrotik_mikrodash_envs is changed or mikrotik_mikrodash_mounts is changed
+          or mikrotik_mikrodash_veth is changed) }}
+
+# A running container reports its memory use.
+- name: Stop the container for the change
+  community.routeros.api:
+    path: container
+    cmd: "stop .id={{ mikrotik_mikrodash_current['.id'] }}"
+  when:
+    - mikrotik_mikrodash_replace or mikrotik_mikrodash_restart
+    - "'memory-current' in mikrotik_mikrodash_current"
+
+- name: Wait until it has stopped
+  community.routeros.api:
+    path: container
+  register: mikrotik_containers
+  until: >-
+    mikrotik_containers.msg | selectattr('name', 'defined') | selectattr('name', 'equalto', 'mikrodash')
+    | selectattr('memory-current', 'defined') | list | length == 0
+  retries: 20
+  delay: 3
+  when:
+    - mikrotik_mikrodash_replace or mikrotik_mikrodash_restart
+    - not ansible_check_mode
+
+- name: Remove the container that is being replaced
+  community.routeros.api:
+    path: container
+    cmd: "remove .id={{ mikrotik_mikrodash_current['.id'] }}"
+  when: mikrotik_mikrodash_replace
+
+- name: Wait until it is gone
+  community.routeros.api:
+    path: container
+  register: mikrotik_containers
+  until: mikrotik_containers.msg | selectattr('name', 'defined') | selectattr('name', 'equalto', 'mikrodash') | list | length == 0
+  retries: 40
+  delay: 3
+  when:
+    - mikrotik_mikrodash_replace
+    - not ansible_check_mode
+
+- name: MikroDash container
+  community.routeros.api_modify:
+    path: container
+    data:
+      - name: mikrodash
+        comment: MikroDash
+        remote-image: "{{ mikrotik_mikrodash_image }}"
+        interface: veth-mikrodash
+        root-dir: "/{{ mikrotik_container_disk }}/mikrodash/root"
+        envlists: mikrodash
+        mountlists: mikrodash
+        start-on-boot: true
+        logging: true
+
+- name: MikroDash container restarts after a crash
+  community.routeros.api_find_and_modify:
+    path: container
+    find:
+      name: mikrodash
+    values:
+      restart-policy: always
+      restart-interval: 10s
+    require_matches_min: "{{ 0 if ansible_check_mode else 1 }}"
+
+# Pulling and unpacking takes about two minutes. A container whose image is
+# ready is either stopped or running; one whose pull failed is neither.
+- name: Wait for the image to be unpacked
+  community.routeros.api:
+    path: container
+  register: mikrotik_containers
+  until: >-
+    mikrotik_containers.msg | selectattr('name', 'defined') | selectattr('name', 'equalto', 'mikrodash')
+    | selectattr('tag', 'defined') | selectattr('tag', 'search', (mikrotik_mikrodash_image | regex_escape) ~ '$')
+    | selectattr('stopped', 'defined') | list | length > 0
+    or
+    mikrotik_containers.msg | selectattr('name', 'defined') | selectattr('name', 'equalto', 'mikrodash')
+    | selectattr('tag', 'defined') | selectattr('tag', 'search', (mikrotik_mikrodash_image | regex_escape) ~ '$')
+    | selectattr('memory-current', 'defined') | list | length > 0
+  retries: 60
+  delay: 5
+  when: not ansible_check_mode
+
+- name: Start the container
+  community.routeros.api:
+    path: container
+    cmd: "start .id={{ (mikrotik_containers.msg | selectattr('name', 'defined') | selectattr('name', 'equalto', 'mikrodash') | first)['.id'] }}"
+  when:
+    - not ansible_check_mode
+    - (mikrotik_containers.msg | selectattr('name', 'defined') | selectattr('name', 'equalto', 'mikrodash') | first).stopped | default(false)
+
+- name: Wait for MikroDash to run
+  community.routeros.api:
+    path: container
+  register: mikrotik_containers
+  until: >-
+    mikrotik_containers.msg | selectattr('name', 'defined') | selectattr('name', 'equalto', 'mikrodash')
+    | rejectattr('stopped', 'defined') | selectattr('memory-current', 'defined') | list | length > 0
+  retries: 30
+  delay: 3
+  when: not ansible_check_mode

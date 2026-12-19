@@ -173,7 +173,7 @@ virtctl migrate freya -n kubevirt-vms
 ## MikroTik (hAP be³, the LAN router at 192.168.178.1)
 
 `playbooks/mikrotik.yaml` + `roles/mikrotik` configure the router through its
-API (api-ssl, port 8729); nothing runs on the router. The role owns:
+API (api-ssl, port 8729); no ansible code runs on the router. The role owns:
 
 - IP services: telnet, ftp, plain api and the bandwidth-test server off; ssh,
   www, winbox and api-ssl answer the LAN only.
@@ -182,10 +182,13 @@ API (api-ssl, port 8729); nothing runs on the router. The role owns:
   public ones while it does not.
 - DHCP for the LAN: pool, options, fixed leases. Clients get Pi-hole and the
   router as resolvers and the router as time server. Lease host names become
-  `<name>.lan` on the router only.
+  `<name>.lan` on the router only. A fixed lease marked `dns: direct` gets
+  Pi-hole and a public resolver instead (see "Devices that must see ads").
 - Pi-hole itself, as a container with its own LAN address (192.168.178.2):
   image, settings, volumes. See below.
-- The read-only group for the status page widget.
+- MikroDash, a dashboard for the router, as a second container
+  (192.168.178.3). See below.
+- The read-only groups for the status page widget and for MikroDash.
 - The backup: every run stores `/export show-sensitive`, encrypted with sops,
   in `backups/mikrotik.rsc.sops` (rewritten only when the config changed).
 
@@ -207,7 +210,9 @@ and is covered by the export only.
 - **Upgrades**: Renovate bumps `mikrotik_pihole_version`; merging that changes
   nothing until `task ansible:mikrotik` runs. The role then stops the
   container, the router pulls the new image, and the role starts it again and
-  waits for its health check.
+  waits for its health check. The router unpacks the new image next to the
+  old one, so the role first checks that the flash has room for both and
+  stops with a message when it has not.
 - **Running the role while Pi-hole is down**: the Taskfile reads passwords from
   OpenBao by name, and that name only resolves to the LAN through Pi-hole. The
   router therefore carries its own record for `openbao.kirillorlov.pro`; if
@@ -217,9 +222,54 @@ and is covered by the export only.
   (`inventory/group_vars/headscale.yaml`); the container has no tailnet
   address.
 
+### Devices that must see ads
+
+Pi-hole decides per client, and it only knows a client that asks it directly.
+A query that reaches it through the router's forwarder (the second resolver
+every DHCP client gets) looks like the router's own and is blocked like
+everyone else's. So an exempt device needs both halves:
+
+1. In Pi-hole's web UI: the device (by MAC address) in a group that has no
+   blocklist. The group `AD` exists for this.
+2. Here: a fixed lease with `dns: direct` in `mikrotik_static_leases` and its
+   MAC address in `secret/mikrotik` `lease_macs`. The device then gets Pi-hole
+   and 1.1.1.1 as resolvers, never the router.
+
+It takes effect when the device next asks for its lease (switch its WiFi off
+and on). A phone or tablet uses a private MAC address per network, and a new
+one after "forget this network"; both halves then need the new address.
+
+### MikroDash on the router
+
+[MikroDash](https://github.com/SecOps-7/MikroDash) is a live web dashboard for
+the router: http://192.168.178.3:3081 (LAN only, plain HTTP).
+
+- **Storage**: the image and its `/data` (accounts, the router connection,
+  history) are on a microSD card in the router's USB port (`usb1`), not on the
+  512 MB flash. The flash has no room to unpack an image next to Pi-hole's,
+  and the history database is written constantly. Without the card the
+  container does not start; Pi-hole does not depend on it.
+- **The card** was formatted once by hand. The command asks for confirmation,
+  which only works in an interactive terminal on the router:
+  `/disk format usb1 file-system=ext4 label=containers`. The role only makes
+  sure it is not shared over SMB/DLNA, which is this model's default for any
+  new disk.
+- **Router access**: MikroDash logs in to the API as `mikrodash`, a user whose
+  group allows `read,test,api` only. It cannot change the router; its pages
+  that would are refused by RouterOS.
+- **Set up in its web UI, not here**: the first administrator account (the
+  first-run page asks for a setup code, which is in the router's log:
+  `/log print where message~"Setup code"`) and the router connection: host
+  `192.168.178.1`, port `8729`, TLS on, "Allow self-signed certificate", user
+  `mikrodash`, password `mikrodash_password` from `secret/mikrotik`.
+- **Upgrades**: Renovate bumps `mikrotik_mikrodash_version`; it takes effect
+  when `task ansible:mikrotik` runs. The role removes the container and pulls
+  the new image (about two minutes without the dashboard); `/data` stays.
+
 Secrets are in OpenBao at `secret/mikrotik`: `ansible_password`,
-`hugin_password` and `lease_macs` (JSON, lease name -> MAC address; MACs stay
-out of this public repo). Pi-hole's web/API password is `secret/pihole`.
+`hugin_password`, `mikrodash_password` and `lease_macs` (JSON, lease name ->
+MAC address; MACs stay out of this public repo). Pi-hole's web/API password is
+`secret/pihole`.
 
 ### One-time bootstrap (already done; needed again after a reset)
 
@@ -227,8 +277,10 @@ As `admin` on the router. Passwords come from `secret/mikrotik`.
 
 ```
 /user group add name=hugin policy=read,api,rest-api
+/user group add name=mikrodash policy=read,test,api
 /user add name=ansible group=full address=192.168.178.0/23 password=<ansible_password>
 /user add name=hugin group=hugin address=192.168.178.0/23 password=<hugin_password>
+/user add name=mikrodash group=mikrodash address=192.168.178.3 password=<mikrodash_password>
 /user ssh-keys add user=ansible key="<your ssh public key>"
 /certificate add name=homelab-ca common-name="hAP homelab CA" key-size=prime256v1 days-valid=3650 key-usage=key-cert-sign,crl-sign
 /certificate sign homelab-ca

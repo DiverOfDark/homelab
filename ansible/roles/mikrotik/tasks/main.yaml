@@ -52,6 +52,12 @@
   tags: [pihole]
   ansible.builtin.import_tasks: pihole.yaml
 
+# --- MikroDash --------------------------------------------------------------
+
+- name: MikroDash container
+  tags: [mikrodash]
+  ansible.builtin.import_tasks: mikrodash.yaml
+
 # --- DNS --------------------------------------------------------------------
 
 - name: Do not take resolvers from the Speedport's DHCP
@@ -158,6 +164,39 @@
         ntp-server: "{{ mikrotik_dhcp_ntp | join(',') }}"
         domain: "{{ mikrotik_dhcp_domain }}"
 
+# Option 6 (DNS servers): each address as four raw bytes.
+- name: DHCP option with the resolvers for specially treated devices
+  tags: [dhcp]
+  community.routeros.api_modify:
+    path: ip dhcp-server option
+    data:
+      - name: dns-direct
+        code: 6
+        value: "{{ mikrotik_dhcp_dns_direct | map('regex_replace', '^(.*)$', \"'\\1'\") | join('') }}"
+        comment: resolvers for devices Pi-hole treats on their own (homelab repo)
+
+- name: Look up current leases
+  tags: [dhcp]
+  community.routeros.api:
+    path: ip dhcp-server lease
+  register: mikrotik_leases
+  check_mode: false
+  no_log: true
+
+# A device that is online already holds a dynamic lease for its address; a
+# fixed lease cannot be added next to it.
+- name: Turn a device's current lease into a fixed one
+  tags: [dhcp]
+  community.routeros.api:
+    path: ip dhcp-server lease
+    cmd: "make-static .id={{ (mikrotik_leases.msg | selectattr('address', 'defined') | selectattr('address', 'equalto', item.address) | first)['.id'] }}"
+  loop: "{{ mikrotik_static_leases }}"
+  loop_control:
+    label: "{{ item.name }} {{ item.address }}"
+  when:
+    - not ansible_check_mode
+    - mikrotik_leases.msg | selectattr('address', 'defined') | selectattr('address', 'equalto', item.address) | selectattr('dynamic', 'defined') | selectattr('dynamic') | list | length > 0
+
 - name: Fixed leases
   tags: [dhcp]
   community.routeros.api_modify:
@@ -167,6 +206,7 @@
         address: "{{ item.address }}"
         mac-address: "{{ mikrotik_lease_macs[item.name] | upper }}"
         comment: "{{ item.name }}"
+        dhcp-option: "{{ 'dns-direct' if item.dns | default('') == 'direct' else '' }}"
   loop: "{{ mikrotik_static_leases }}"
   loop_control:
     label: "{{ item.name }} {{ item.address }}"
@@ -187,6 +227,17 @@
 # The users themselves (ansible, hugin) are created by hand with passwords
 # from OpenBao (ansible/README.md): RouterOS never returns a password, so a
 # task could not tell whether it is still the right one.
+
+# read, api, test is what MikroDash documents as enough for every page; it
+# cannot change the router with it.
+- name: Read-only group for MikroDash
+  tags: [users, mikrodash]
+  community.routeros.api_modify:
+    path: user group
+    data:
+      - name: mikrodash
+        comment: MikroDash container, read-only (homelab repo)
+        policy: "read,test,api,!local,!telnet,!ssh,!ftp,!reboot,!write,!policy,!winbox,!password,!web,!sniff,!sensitive,!romon,!rest-api"
 
 - name: Read-only group for the status page widget
   tags: [users]

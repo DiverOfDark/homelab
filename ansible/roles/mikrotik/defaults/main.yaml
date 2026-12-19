@@ -46,6 +46,21 @@ mikrotik_pihole_env:
     server=/yggdrasil.kirillorlov.pro/#;server=/yggdrasil-s.kirillorlov.pro/#;server=/uptime.kirillorlov.pro/#;server=/headscale.kirillorlov.pro/#;filter-AAAA;dns-forward-max=600
 mikrotik_ram_disk: ram
 mikrotik_ram_disk_size: 400M
+
+# Storage for containers that do not fit on the router's 512 MB flash: a
+# microSD card in the USB port, formatted once by hand
+# (`/disk format usb1 file-system=ext4 label=containers`).
+mikrotik_container_disk: usb1
+
+# MikroDash, a web dashboard for the router (tasks/mikrodash.yaml), as a
+# second container on the LAN bridge: http://192.168.178.3:3081. It logs in to
+# the router's API as the read-only user `mikrodash`; that connection, its own
+# accounts and its history are set up in its web UI and kept in /data on the
+# container disk.
+mikrotik_mikrodash: 192.168.178.3
+# renovate: datasource=docker depName=ghcr.io/secops-7/mikrodash
+mikrotik_mikrodash_version: "0.9.4"
+mikrotik_mikrodash_image: "ghcr.io/secops-7/mikrodash:{{ mikrotik_mikrodash_version }}"
 # Used by the router only while Pi-hole does not answer (netwatch probe).
 # No ad blocking and no internal names then: *.kirillorlov.pro resolves to the
 # public edge, which still works.
@@ -84,11 +99,22 @@ mikrotik_dhcp_dns: ["{{ mikrotik_pihole }}", "{{ mikrotik_host }}"]
 mikrotik_dhcp_ntp: ["{{ mikrotik_host }}"]
 mikrotik_ntp_servers: [0.de.pool.ntp.org, 1.de.pool.ntp.org, 2.de.pool.ntp.org]
 
+# Resolvers for devices that Pi-hole treats differently from the rest (a
+# Pi-hole group without blocklists, set up in its web UI). They must not get
+# the router as second resolver: Pi-hole sees a query forwarded by the router
+# as the router's own and blocks it like everyone else's. Their fallback is a
+# public resolver instead, which does not block either.
+mikrotik_dhcp_dns_direct: ["{{ mikrotik_pihole }}", 1.1.1.1]
+
 # Fixed leases. The MAC addresses are not in this (public) repo: they come
 # from OpenBao, secret/mikrotik field lease_macs, a JSON object name -> MAC.
+# `dns: direct` hands out mikrotik_dhcp_dns_direct instead of the LAN's
+# resolvers.
 mikrotik_static_leases:
   # phos reaches ComfyUI on this desktop by address (k3s-apps/phos.yaml).
   - { name: comfyui, address: 192.168.178.126 }
+  # Shows ads (games): in Pi-hole's group "AD", which has no blocklist.
+  - { name: ipad, address: 192.168.178.239, dns: direct }
 
 # The encrypted config export (repo root /backups), fetched over SSH as this
 # RouterOS user with the operator's own SSH key.

@@ -131,6 +131,29 @@
           or mikrotik_pihole_mounts is changed or mikrotik_pihole_veth is changed
           or mikrotik_pihole_current['remote-image'] != mikrotik_pihole_image) }}
 
+- name: Look up free flash space
+  community.routeros.api:
+    path: system resource
+  register: mikrotik_resource
+  check_mode: false
+
+# The router unpacks a new image next to the old one and only then swaps
+# them. Without the room it fails half-way with the flash full, which the
+# running Pi-hole and the router's own configuration also write to.
+- name: A new image fits on the flash next to the current one
+  ansible.builtin.assert:
+    that: (mikrotik_resource.msg[0]['free-hdd-space'] | int) > (mikrotik_pihole_current['container-size'] | int) + 30 * 1024 * 1024
+    fail_msg: >-
+      Not enough free flash for a new Pi-hole image
+      ({{ (mikrotik_resource.msg[0]['free-hdd-space'] | int) // 1048576 }} MiB free, the current image takes
+      {{ (mikrotik_pihole_current['container-size'] | int) // 1048576 }} MiB). Make room first: remove the MikroDash
+      container on the router (`/container remove [find name=mikrodash]`, its data stays), run this again, then
+      `--tags mikrodash` puts MikroDash back.
+    quiet: true
+  when:
+    - mikrotik_pihole_current | length > 0
+    - mikrotik_pihole_current['remote-image'] != mikrotik_pihole_image
+
 - name: Stop the container for the change
   community.routeros.api:
     path: container
