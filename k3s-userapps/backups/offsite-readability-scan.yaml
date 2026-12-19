@@ -1,9 +1,12 @@
 # Weekly check that every off-site backup object on bunny can still be read.
 #
-# Bunny's S3 endpoint silently loses object bodies: the key stays in LIST and
-# answers HEAD with the right size, but GET returns 404 (found 2026-12-19: 87 of
-# 66k objects in the Velero zone, 35 of 25k in the CNPG zone, uploaded anywhere
-# between May and December). Nothing else notices:
+# Bunny can list an object it cannot serve: the key stays in LIST and answers
+# HEAD with the right size, but GET returns 404. Seen 2026-12-15..19 (87 of 66k
+# objects in the Velero zone, 35 of 25k in the CNPG zone) after a hardware
+# failure on one of bunny's Frankfurt storage clusters: both zones are
+# single-region, so there was no second copy to serve. Objects that were left
+# alone started coming back within days, unchanged but with a new Last-Modified.
+# Nothing else notices such objects:
 #   - cnpg-offsite-sync compares sizes only, so it never re-uploads such a key;
 #   - Kopia trusts its index, and its maintenance never reads the data packs.
 #
@@ -11,16 +14,20 @@
 # every 404 a minute later, and fails the Job when an unreadable object remains.
 #   - CNPG zone: a mirror of yggdrasil's cnpg-backups, so unreadable keys are
 #     re-uploaded from there first (a PUT over the key makes it readable again).
-#   - Velero zone: there is no second copy of a Kopia blob. A lost p*/q* blob
-#     means the files stored in it cannot be restored from bunny. The repair
-#     writes the same chunks again from the yggdrasil repository of that
-#     namespace: delete the dead blob, list the affected files with
-#     `kopia snapshot verify --verify-files-percent=0`, take the chunk at the
-#     same offset of the same file on yggdrasil, `kopia content delete` the lost
-#     contents, snapshot the staged chunks, then delete the index blob that
-#     `content delete` wrote (a deleted content that a snapshot still
-#     references makes full maintenance fail). Lost _log_ blobs and superseded
-#     index blobs carry no backup data and can simply be deleted.
+#   - Velero zone: there is no second copy of a Kopia blob. While a p*/q* blob
+#     is unreadable, the files stored in it cannot be restored from bunny, and
+#     an unreadable x* index blob stops Kopia from opening the repository.
+#
+# When the Job fails: check https://status.bunny.net for a storage incident in
+# the zone's region first, and wait for bunny to restore the files. Do not
+# delete an unreadable Kopia blob: a deleted blob cannot come back. Only when
+# bunny confirms a loss, write the chunks again from the yggdrasil repository
+# of that namespace: list the affected files with
+# `kopia snapshot verify --verify-files-percent=0`, take the chunk at the same
+# offset of the same file on yggdrasil, `kopia content delete` the lost
+# contents, snapshot the staged chunks, then delete the index blob that
+# `content delete` wrote (a deleted content that a snapshot still references
+# makes full maintenance fail).
 apiVersion: batch/v1
 kind: CronJob
 metadata:
