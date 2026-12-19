@@ -24,6 +24,7 @@ The router is configured from `ansible/roles/mikrotik`; its full config export i
 | 192.168.179.2                     | Virtual IP (talos) for master nodes                                                                                                                                                          |
 | 192.168.179.3 - 192.168.179.10    | *Reserved for unknown future usages*                                                                                                                                                         |
 | 192.168.179.11 - 192.168.179.255  | Virtual IPs for K8s services (MetalLB, layer 2)                                                                                                                                              |
+| 192.168.180.0/24                  | WiFi network without ad blocking (routed to the LAN; DHCP .10-.254 by MikroTik)                                                                                                              |
 
 ## Hardware
 

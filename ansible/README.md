@@ -182,8 +182,9 @@ API (api-ssl, port 8729); no ansible code runs on the router. The role owns:
   public ones while it does not.
 - DHCP for the LAN: pool, options, fixed leases. Clients get Pi-hole and the
   router as resolvers and the router as time server. Lease host names become
-  `<name>.lan` on the router only. A fixed lease marked `dns: direct` gets
-  Pi-hole and a public resolver instead (see "Devices that must see ads").
+  `<name>.lan` on the router only.
+- The second WiFi network's wired side: its bridge, subnet (192.168.180.0/24)
+  and DHCP server. See "The WiFi network without ad blocking".
 - Pi-hole itself, as a container with its own LAN address (192.168.178.2):
   image, settings, volumes. See below.
 - MikroDash, a dashboard for the router, as a second container
@@ -222,22 +223,27 @@ and is covered by the export only.
   (`inventory/group_vars/headscale.yaml`); the container has no tailnet
   address.
 
-### Devices that must see ads
+### The WiFi network without ad blocking
 
-Pi-hole decides per client, and it only knows a client that asks it directly.
-A query that reaches it through the router's forwarder (the second resolver
-every DHCP client gets) looks like the router's own and is blocked like
-everyone else's. So an exempt device needs both halves:
+A second WiFi name, `<main name>-Unfiltered`, with the same passphrase. A
+device joins it when it must see ads (games that reward watching them) and
+gets no blocking there; nothing is set per device.
 
-1. In Pi-hole's web UI: the device (by MAC address) in a group that has no
-   blocklist. The group `AD` exists for this.
-2. Here: a fixed lease with `dns: direct` in `mikrotik_static_leases` and its
-   MAC address in `secret/mikrotik` `lease_macs`. The device then gets Pi-hole
-   and 1.1.1.1 as resolvers, never the router.
-
-It takes effect when the device next asks for its lease (switch its WiFi off
-and on). A phone or tablet uses a private MAC address per network, and a new
-one after "forget this network"; both halves then need the new address.
+- **How**: the network has its own bridge and subnet, 192.168.180.0/24. Pi-hole
+  has that subnet as a client in its group `AD`, which has no blocklist. The
+  devices get Pi-hole and 1.1.1.1 as resolvers, never the router: Pi-hole
+  only knows a client that asks it directly, and a query forwarded by the
+  router looks like the router's own and is blocked like everyone else's.
+- **It is a family network, not a guest network**: it reaches the LAN and the
+  cluster, and mDNS (printing, casting) is repeated between the two networks.
+  The router's management services do not answer it.
+- **Not in the repo**, two pieces made by hand:
+  1. The WiFi network on the router, like the main one (WiFi is covered by
+     the export only):
+     `/interface wifi network add comment="unfiltered: no ad blocking" ssid=<name> labels=2ghz,5ghz,6ghz mlo=no mode=ap security.authentication-types=wpa2-psk,wpa3-psk security.passphrase=<passphrase> security.ft=no datapath.bridge=bridge-unfiltered`
+  2. In Pi-hole's web UI (Groups, Clients): client `192.168.180.0/24` in group
+     `AD`. Without it the network is filtered like the main one. A restored
+     Pi-hole starts without groups, so this has to be redone then.
 
 ### MikroDash on the router
 
@@ -317,7 +323,8 @@ contains.
    it is up nothing answers on 192.168.178.2, so give the machine you run it
    from another resolver and the `/etc/hosts` line for OpenBao.
 5. Pi-hole starts with the default adlist. external-dns restores the local
-   DNS records on its next sync.
+   DNS records on its next sync. Add the group and client for the unfiltered
+   WiFi network again (see above).
 
 On a different model the interface names differ; then start from the default
 configuration instead, set the LAN address and WiFi by hand (both are in the

@@ -150,8 +150,56 @@
       - name: default-dhcp
         ranges: "{{ mikrotik_dhcp_pool }}"
 
-- name: DHCP network
-  tags: [dhcp]
+# --- the network without ad blocking ------------------------------------------
+# See defaults/main.yaml. The interface list LAN is what the firewall accepts
+# DHCP, DNS and NTP from; the management services have their own source
+# restriction (mikrotik_services_available_from) and stay closed to it.
+
+- name: Bridge for the unfiltered WiFi network
+  tags: [dhcp, unfiltered]
+  community.routeros.api_modify:
+    path: interface bridge
+    data:
+      - name: "{{ mikrotik_unfiltered_interface }}"
+        comment: WiFi network without ad blocking (homelab repo)
+
+- name: Router's address on the unfiltered network
+  tags: [dhcp, unfiltered]
+  community.routeros.api_modify:
+    path: ip address
+    data:
+      - address: "{{ mikrotik_unfiltered_gateway }}/{{ mikrotik_unfiltered_subnet.split('/')[1] }}"
+        interface: "{{ mikrotik_unfiltered_interface }}"
+        comment: WiFi network without ad blocking
+
+- name: The firewall treats the unfiltered network as LAN
+  tags: [dhcp, unfiltered]
+  community.routeros.api_modify:
+    path: interface list member
+    data:
+      - list: LAN
+        interface: "{{ mikrotik_unfiltered_interface }}"
+        comment: WiFi network without ad blocking
+
+# Devices on it still find printers and speakers on the LAN, and the other
+# way round.
+- name: mDNS is repeated between the LAN and the unfiltered network
+  tags: [dhcp, unfiltered]
+  community.routeros.api_modify:
+    path: ip dns
+    data:
+      - mdns-repeat-ifaces: "{{ mikrotik_lan_interface }},{{ mikrotik_unfiltered_interface }}"
+
+- name: DHCP pool of the unfiltered network
+  tags: [dhcp, unfiltered]
+  community.routeros.api_modify:
+    path: ip pool
+    data:
+      - name: unfiltered-dhcp
+        ranges: "{{ mikrotik_unfiltered_pool }}"
+
+- name: DHCP networks
+  tags: [dhcp, unfiltered]
   community.routeros.api_modify:
     path: ip dhcp-server network
     handle_absent_entries: remove
@@ -163,17 +211,13 @@
         dns-server: "{{ mikrotik_dhcp_dns | join(',') }}"
         ntp-server: "{{ mikrotik_dhcp_ntp | join(',') }}"
         domain: "{{ mikrotik_dhcp_domain }}"
-
-# Option 6 (DNS servers): each address as four raw bytes.
-- name: DHCP option with the resolvers for specially treated devices
-  tags: [dhcp]
-  community.routeros.api_modify:
-    path: ip dhcp-server option
-    data:
-      - name: dns-direct
-        code: 6
-        value: "{{ mikrotik_dhcp_dns_direct | map('regex_replace', '^(.*)$', \"'\\1'\") | join('') }}"
-        comment: resolvers for devices Pi-hole treats on their own (homelab repo)
+      - address: "{{ mikrotik_unfiltered_subnet }}"
+        comment: WiFi network without ad blocking
+        gateway: "{{ mikrotik_unfiltered_gateway }}"
+        netmask: "{{ mikrotik_unfiltered_subnet.split('/')[1] | int }}"
+        dns-server: "{{ mikrotik_unfiltered_dns | join(',') }}"
+        ntp-server: "{{ mikrotik_unfiltered_gateway }}"
+        domain: "{{ mikrotik_dhcp_domain }}"
 
 - name: Look up current leases
   tags: [dhcp]
@@ -206,19 +250,24 @@
         address: "{{ item.address }}"
         mac-address: "{{ mikrotik_lease_macs[item.name] | upper }}"
         comment: "{{ item.name }}"
-        dhcp-option: "{{ 'dns-direct' if item.dns | default('') == 'direct' else '' }}"
   loop: "{{ mikrotik_static_leases }}"
   loop_control:
     label: "{{ item.name }} {{ item.address }}"
 
-- name: DHCP server
-  tags: [dhcp]
+- name: DHCP servers
+  tags: [dhcp, unfiltered]
   community.routeros.api_modify:
     path: ip dhcp-server
     data:
       - name: defconf
         interface: "{{ mikrotik_lan_interface }}"
         address-pool: default-dhcp
+        lease-time: "{{ mikrotik_dhcp_lease_time }}"
+        authoritative: "yes"
+        disabled: false
+      - name: unfiltered
+        interface: "{{ mikrotik_unfiltered_interface }}"
+        address-pool: unfiltered-dhcp
         lease-time: "{{ mikrotik_dhcp_lease_time }}"
         authoritative: "yes"
         disabled: false

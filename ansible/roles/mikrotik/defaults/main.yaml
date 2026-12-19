@@ -104,22 +104,28 @@ mikrotik_dhcp_dns: ["{{ mikrotik_pihole }}", "{{ mikrotik_host }}"]
 mikrotik_dhcp_ntp: ["{{ mikrotik_host }}"]
 mikrotik_ntp_servers: [0.de.pool.ntp.org, 1.de.pool.ntp.org, 2.de.pool.ntp.org]
 
-# Resolvers for devices that Pi-hole treats differently from the rest (a
-# Pi-hole group without blocklists, set up in its web UI). They must not get
-# the router as second resolver: Pi-hole sees a query forwarded by the router
-# as the router's own and blocks it like everyone else's. Their fallback is a
-# public resolver instead, which does not block either.
-mikrotik_dhcp_dns_direct: ["{{ mikrotik_pihole }}", 1.1.1.1]
+# A second WiFi network whose devices are not ad-blocked (games that reward
+# watching ads). It has a bridge and a subnet of its own, so that Pi-hole can
+# tell its devices apart: the subnet is a client in Pi-hole's group "AD",
+# which has no blocklist (set in Pi-hole's web UI). The devices ask Pi-hole
+# directly, never the router: a query that arrives through the router's
+# forwarder looks like the router's own and is blocked like everyone else's.
+# Their second resolver is a public one, which does not block either.
+# It is a family network, not a guest network: it reaches the LAN, and mDNS
+# (printing, casting) is repeated between the two.
+# The WiFi network itself (name, passphrase) is made by hand, like the main
+# one (ansible/README.md).
+mikrotik_unfiltered_interface: bridge-unfiltered
+mikrotik_unfiltered_subnet: 192.168.180.0/24
+mikrotik_unfiltered_gateway: 192.168.180.1
+mikrotik_unfiltered_pool: 192.168.180.10-192.168.180.254
+mikrotik_unfiltered_dns: ["{{ mikrotik_pihole }}", 1.1.1.1]
 
 # Fixed leases. The MAC addresses are not in this (public) repo: they come
 # from OpenBao, secret/mikrotik field lease_macs, a JSON object name -> MAC.
-# `dns: direct` hands out mikrotik_dhcp_dns_direct instead of the LAN's
-# resolvers.
 mikrotik_static_leases:
   # phos reaches ComfyUI on this desktop by address (k3s-apps/phos.yaml).
   - { name: comfyui, address: 192.168.178.126 }
-  # Shows ads (games): in Pi-hole's group "AD", which has no blocklist.
-  - { name: ipad, address: 192.168.178.239, dns: direct }
 
 # The encrypted config export (repo root /backups), fetched over SSH as this
 # RouterOS user with the operator's own SSH key.
