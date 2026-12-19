@@ -15,7 +15,7 @@ The router is configured from `ansible/roles/mikrotik`; its full config export i
 | 192.168.178.0/23                  | LAN, routed by the MikroTik                                                                                                                                                                  |
 | 192.168.178.1                     | MikroTik hAP be³ router (default gateway, WiFi)                                                                                                                                              |
 | 192.168.178.2                     | Pi-hole (DNS for the LAN), a container on the MikroTik                                                                                                                                       |
-| 192.168.178.3                     | *Reserved for unknown future usages*                                                                                                                                                         |
+| 192.168.178.3                     | MikroDash (router dashboard), a container on the MikroTik                                                                                                                                    |
 | 192.168.178.4                     | Alfheimr (spare, was the Pi-hole host)                                                                                                                                                       |
 | 192.168.178.5 - 192.168.178.9     | *Reserved for unknown future usages*                                                                                                                                                         |
 | 192.168.178.10 - 192.168.178.19   | Kubernetes nodes. I doubt I’ll ever have more than 10 physical k8s nodes at home                                                                                                             |
@@ -24,6 +24,7 @@ The router is configured from `ansible/roles/mikrotik`; its full config export i
 | 192.168.179.2                     | Virtual IP (talos) for master nodes                                                                                                                                                          |
 | 192.168.179.3 - 192.168.179.10    | *Reserved for unknown future usages*                                                                                                                                                         |
 | 192.168.179.11 - 192.168.179.255  | Virtual IPs for K8s services (MetalLB, layer 2)                                                                                                                                              |
+| 192.168.180.0/24                  | WiFi network without ad blocking (routed to the LAN; DHCP .10-.254 by MikroTik)                                                                                                              |
 
 ## Hardware
 

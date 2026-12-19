@@ -1,10 +1,16 @@
 # Pi-hole as a container on the router. It sits on the LAN bridge with its own
 # address, so to every client it is just another host.
 #
-# Storage: the image and /etc/pihole (settings, gravity) are on the router's
-# flash; the query database and the logs are on a RAM disk, because they are
-# written constantly and the flash cannot be replaced. Query history is
-# therefore lost when the router reboots.
+# Storage: everything is on the microSD card (mikrotik_container_disk): the
+# image, /etc/pihole (settings, gravity), the query database and the logs.
+# The last two are written constantly, and the router's flash cannot be
+# replaced. Keeping the image on the flash and only the data on the card is
+# the one layout to avoid: without the card the router creates the missing
+# folders on its flash and Pi-hole fills it. With everything on the card, a
+# missing card means Pi-hole does not start, the router's netwatch probe
+# moves DNS to public resolvers (no ad blocking, no internal names), and it
+# starts by itself once the card is back. The RAM disk is only for unpacking
+# images.
 
 # /disk also lists physical disks, so the RAM disk is added by name rather
 # than by declaring the whole table.
@@ -14,7 +20,7 @@
   register: mikrotik_disks
   check_mode: false
 
-- name: RAM disk for Pi-hole's logs and query database
+- name: RAM disk for unpacking images
   community.routeros.api:
     path: disk
     add: "type=tmpfs slot={{ mikrotik_ram_disk }} tmpfs-max-size={{ mikrotik_ram_disk_size }}"
@@ -95,17 +101,17 @@
         values: [pihole]
     data:
       - list: pihole
-        comment: config and gravity (flash)
-        src: /pihole/etc
+        comment: config and gravity
+        src: "/{{ mikrotik_container_disk }}/pihole/etc"
         dst: /etc/pihole
       - list: pihole
-        comment: logs (RAM)
-        src: "/{{ mikrotik_ram_disk }}/pihole-log"
+        comment: logs
+        src: "/{{ mikrotik_container_disk }}/pihole/log"
         dst: /var/log/pihole
       - list: pihole
-        comment: query database (RAM)
-        src: "/{{ mikrotik_ram_disk }}/pihole-db"
-        dst: /ram
+        comment: query database
+        src: "/{{ mikrotik_container_disk }}/pihole/db"
+        dst: /db
   register: mikrotik_pihole_mounts
 
 - name: Look up the container
@@ -122,14 +128,19 @@
 
 # Settings, volumes, the address and the image only take effect on a restart;
 # a changed image tag is pulled by the router as soon as it is set, which it
-# only does for a stopped container.
-- name: Decide whether the container has to restart
+# only does for a stopped container. A container cannot move to another
+# disk: it is removed and pulled again there.
+- name: Decide what has to happen to the container
   ansible.builtin.set_fact:
+    mikrotik_pihole_move: >-
+      {{ mikrotik_pihole_current | length > 0 and
+         mikrotik_pihole_current['root-dir'] != '/' ~ mikrotik_container_disk ~ '/pihole/root' }}
     mikrotik_pihole_restart: >-
       {{ mikrotik_pihole_current | length > 0 and
          (mikrotik_pihole_envs is changed or mikrotik_pihole_password is changed
           or mikrotik_pihole_mounts is changed or mikrotik_pihole_veth is changed
-          or mikrotik_pihole_current['remote-image'] != mikrotik_pihole_image) }}
+          or mikrotik_pihole_current['remote-image'] != mikrotik_pihole_image
+          or mikrotik_pihole_current['root-dir'] != '/' ~ mikrotik_container_disk ~ '/pihole/root') }}
 
 - name: Stop the container for the change
   community.routeros.api:
@@ -150,6 +161,25 @@
     - mikrotik_pihole_restart
     - not ansible_check_mode
 
+# Deleting an unpacked image can take longer than the default 10 s.
+- name: Remove the container that is moving to the container disk
+  community.routeros.api:
+    timeout: 180
+    path: container
+    cmd: "remove .id={{ mikrotik_pihole_current['.id'] }}"
+  when: mikrotik_pihole_move
+
+- name: Wait until it is gone
+  community.routeros.api:
+    path: container
+  register: mikrotik_containers
+  until: mikrotik_containers.msg | selectattr('name', 'defined') | selectattr('name', 'equalto', 'pihole') | list | length == 0
+  retries: 40
+  delay: 3
+  when:
+    - mikrotik_pihole_move
+    - not ansible_check_mode
+
 - name: Pi-hole container
   community.routeros.api_modify:
     path: container
@@ -158,7 +188,7 @@
         comment: Pi-hole
         remote-image: "{{ mikrotik_pihole_image }}"
         interface: veth-pihole
-        root-dir: /pihole/root
+        root-dir: "/{{ mikrotik_container_disk }}/pihole/root"
         envlists: pihole
         mountlists: pihole
         start-on-boot: true
