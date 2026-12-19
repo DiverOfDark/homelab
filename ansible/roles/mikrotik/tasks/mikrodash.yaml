@@ -96,7 +96,8 @@
     mikrotik_mikrodash_restart: >-
       {{ mikrotik_mikrodash_current | length > 0 and
          (mikrotik_mikrodash_envs is changed or mikrotik_mikrodash_mounts is changed
-          or mikrotik_mikrodash_veth is changed) }}
+          or mikrotik_mikrodash_veth is changed
+          or (mikrotik_mikrodash_current.cmd | default('')) != mikrotik_mikrodash_cmd) }}
 
 # A running container reports its memory use.
 - name: Stop the container for the change
@@ -160,6 +161,29 @@
       restart-policy: always
       restart-interval: 10s
     require_matches_min: "{{ 0 if ansible_check_mode else 1 }}"
+
+- name: Look up the container's arguments
+  community.routeros.api:
+    path: container
+  register: mikrotik_containers
+  check_mode: false
+
+# The API client cannot set a field called `cmd` (its own call argument has
+# that name), so this goes over SSH like the export.
+- name: MikroDash listens on port 80
+  ansible.builtin.command:
+    argv:
+      - ssh
+      - -o
+      - BatchMode=yes
+      - -o
+      - ConnectTimeout=10
+      - "{{ mikrotik_ssh_user }}@{{ mikrotik_host }}"
+      - '/container set [find name=mikrodash] cmd="{{ mikrotik_mikrodash_cmd }}"'
+  changed_when: true
+  when: >-
+    (mikrotik_containers.msg | selectattr('name', 'defined') | selectattr('name', 'equalto', 'mikrodash')
+     | map(attribute='cmd') | select('defined') | first | default('')) != mikrotik_mikrodash_cmd
 
 # Pulling and unpacking takes about two minutes. A container whose image is
 # ready is either stopped or running; one whose pull failed is neither.

@@ -242,7 +242,7 @@ one after "forget this network"; both halves then need the new address.
 ### MikroDash on the router
 
 [MikroDash](https://github.com/SecOps-7/MikroDash) is a live web dashboard for
-the router: http://192.168.178.3:3081 (LAN only, plain HTTP).
+the router: http://192.168.178.3/ (LAN only, plain HTTP).
 
 - **Storage**: the image and its `/data` (accounts, the router connection,
   history) are on a microSD card in the router's USB port (`usb1`), not on the
