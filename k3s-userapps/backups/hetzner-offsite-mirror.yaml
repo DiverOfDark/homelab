@@ -1,0 +1,106 @@
+# Second copy of the off-site Velero bucket, in another Hetzner location.
+#
+# A Hetzner Object Storage bucket lives in one data center and is not
+# replicated anywhere else, so a hardware failure there can make backups
+# unreadable for days (the reason bunny's single-region zones were left, see
+# terraform/hetzner-object-storage.tf). Velero can write a backup to one
+# bucket only, so this copies the whole hel1 bucket to fsn1 once a day.
+# The CNPG buckets need no mirror: cnpg-offsite-sync writes both locations.
+#
+# It runs on midgard because that node is inside Hetzner's network: the copy
+# goes from one location to the other without passing through the home line,
+# and traffic between Hetzner locations is not billed as egress.
+#
+# The copy is as consistent as one listing of the source: a Kopia index blob
+# that is written while the bucket is being listed can arrive a run ahead of
+# the pack it points to. The next run closes that gap.
+#
+# To restore from the copy when hel1 is gone: point the "hetzner"
+# BackupStorageLocation (k3s-apps/velero.yaml) at the fsn1 bucket, endpoint
+# and region. The bucket layout is identical, so Velero finds the backups and
+# the Kopia repositories as they were at the last run.
+#
+# `sync` mirrors deletions too (expired backups, Kopia maintenance). Guard: if
+# the source lists far fewer objects than the copy (e.g. the bucket was
+# wiped), the run is refused instead of deleting the copy as well.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: hetzner-offsite-mirror
+  namespace: backups
+spec:
+  # Four hours after the Velero run that writes the source bucket starts
+  # (schedule talos-hetzner, 16:00 UTC).
+  schedule: "0 20 * * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  startingDeadlineSeconds: 3600
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      # The first run copies the whole bucket; a run that is cut off here is
+      # continued by the next one.
+      activeDeadlineSeconds: 72000
+      template:
+        spec:
+          restartPolicy: Never
+          nodeSelector:
+            kubernetes.io/hostname: midgard
+          tolerations:
+            - {key: edge, operator: Equal, value: "true", effect: NoSchedule}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: rclone
+              image: rclone/rclone:1.76.1
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              command: ["/bin/sh", "-c"]
+              args:
+                - |
+                  set -u
+                  count() { rclone size --fast-list --json "$1" 2>/dev/null | sed -n 's/.*"count":\([0-9]*\).*/\1/p'; }
+                  src="hel:diverofdark-homelab-velero-hel1"
+                  dst="fsn:diverofdark-homelab-velero-fsn1"
+                  srcn=$(count "$src"); dstn=$(count "$dst")
+                  [ -n "$srcn" ] && [ -n "$dstn" ] || { echo "cannot list $src or $dst, aborting"; exit 1; }
+                  echo "source $src: $srcn objects, copy $dst: $dstn objects"
+                  if [ "$srcn" -eq 0 ] && [ "$dstn" -eq 0 ]; then echo "nothing to copy yet"; exit 0; fi
+                  if [ $((srcn * 2)) -lt "$dstn" ]; then
+                    echo "source has <50% of the copy's objects, aborting (refusing to mirror a mass deletion)"; exit 1
+                  fi
+                  # --checksum compares the MD5 both sides list, without a
+                  # request per object; objects that Kopia uploaded in parts
+                  # list no MD5 and are compared by size.
+                  rclone sync "$src" "$dst" --checksum --fast-list --transfers 4 --checkers 8 \
+                    --stats 5m --stats-one-line -v
+              env:
+                - {name: HOME, value: /tmp}
+                - {name: RCLONE_CONFIG_HEL_TYPE, value: s3}
+                - {name: RCLONE_CONFIG_HEL_PROVIDER, value: Other}
+                - {name: RCLONE_CONFIG_HEL_ENDPOINT, value: "https://hel1.your-objectstorage.com"}
+                - {name: RCLONE_CONFIG_HEL_REGION, value: hel1}
+                - name: RCLONE_CONFIG_HEL_ACCESS_KEY_ID
+                  valueFrom: {secretKeyRef: {name: backup-s3-credentials, key: hetzner_access_key}}
+                - name: RCLONE_CONFIG_HEL_SECRET_ACCESS_KEY
+                  valueFrom: {secretKeyRef: {name: backup-s3-credentials, key: hetzner_secret_key}}
+                - {name: RCLONE_CONFIG_FSN_TYPE, value: s3}
+                - {name: RCLONE_CONFIG_FSN_PROVIDER, value: Other}
+                - {name: RCLONE_CONFIG_FSN_ENDPOINT, value: "https://fsn1.your-objectstorage.com"}
+                - {name: RCLONE_CONFIG_FSN_REGION, value: fsn1}
+                - name: RCLONE_CONFIG_FSN_ACCESS_KEY_ID
+                  valueFrom: {secretKeyRef: {name: backup-s3-credentials, key: hetzner_access_key}}
+                - name: RCLONE_CONFIG_FSN_SECRET_ACCESS_KEY
+                  valueFrom: {secretKeyRef: {name: backup-s3-credentials, key: hetzner_secret_key}}
+              resources:
+                requests: {cpu: 100m, memory: 256Mi}
+                limits: {memory: 1Gi}
