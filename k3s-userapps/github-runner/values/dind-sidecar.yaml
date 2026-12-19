@@ -69,6 +69,22 @@ template:
               secretKeyRef:
                 name: attic-ci
                 key: push_token
+          # S3 keys of the ci-reports bucket (ci-reports.yaml), where appbahn-dev's CI puts
+          # each run's report and results. Not under the AWS_* names, which any S3 client
+          # a job starts would pick up. Optional, so a runner still starts before the
+          # bucket exists; the job then skips its upload.
+          - name: CI_REPORTS_ACCESS_KEY_ID
+            valueFrom:
+              secretKeyRef:
+                name: ci-reports
+                key: AWS_ACCESS_KEY_ID
+                optional: true
+          - name: CI_REPORTS_SECRET_ACCESS_KEY
+            valueFrom:
+              secretKeyRef:
+                name: ci-reports
+                key: AWS_SECRET_ACCESS_KEY
+                optional: true
         resources:
           requests:
             cpu: 500m

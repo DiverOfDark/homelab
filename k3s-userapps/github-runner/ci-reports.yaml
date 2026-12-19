@@ -1,0 +1,57 @@
+# Bucket for what the CI runs of appbahn-dev leave: each run's Allure report and its results
+# (logs, screenshots, demos), which GitHub's artifact storage has no room for. The check job
+# PUTs them to RGW's in-cluster endpoint with the keys below, and the pull request's comment
+# links https://ceph-s3.kirillorlov.pro/ci-reports/<key>, RGW's Ingress, which is internal-only
+# (no kirillorlov.pro/expose label): the report names private requirement ids.
+#
+# Rook's OBC provisioner (storageClassName: ceph-bucket) creates the bucket and, in this
+# namespace, a Secret `ci-reports` with AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY. The
+# dind-sidecar runners get them as env (values/dind-sidecar.yaml).
+#
+# bucketPolicy and bucketLifecycle are fields the operator allows by name
+# (obcAllowAdditionalConfigFields in k3s-apps/rook-operator.yaml):
+#   - anyone who reaches RGW, so the cluster and the LAN, reads and lists the bucket without
+#     keys: a browser opens a report, and the job that writes the comment fetches the report
+#     with no secret;
+#   - an object is deleted 14 days after it was last written. A pull request's objects are
+#     overwritten on each push, so a bucket holds one report per open pull request and two
+#     weeks of master's runs. Rook wants the rules sorted by ID.
+apiVersion: objectbucket.io/v1alpha1
+kind: ObjectBucketClaim
+metadata:
+  name: ci-reports
+  namespace: github-runner
+spec:
+  bucketName: ci-reports
+  storageClassName: ceph-bucket
+  additionalConfig:
+    bucketPolicy: |
+      {
+        "Version": "2012-10-17",
+        "Statement": [
+          {
+            "Sid": "AnonymousRead",
+            "Effect": "Allow",
+            "Principal": {"AWS": ["*"]},
+            "Action": ["s3:GetObject", "s3:ListBucket"],
+            "Resource": ["arn:aws:s3:::ci-reports", "arn:aws:s3:::ci-reports/*"]
+          }
+        ]
+      }
+    bucketLifecycle: |
+      {
+        "Rules": [
+          {
+            "ID": "AbortIncompleteUploads",
+            "Status": "Enabled",
+            "Prefix": "",
+            "AbortIncompleteMultipartUpload": {"DaysAfterInitiation": 1}
+          },
+          {
+            "ID": "ExpireAfter14Days",
+            "Status": "Enabled",
+            "Prefix": "",
+            "Expiration": {"Days": 14}
+          }
+        ]
+      }
