@@ -35,6 +35,11 @@ spec:
          # ceph-csi-drivers app (k3s-apps/rook-csi-drivers.yaml).
          csi:
            imagePullPolicy: Always
+         # A claim may set its bucket's policy and lifecycle, beyond the default
+         # maxObjects and maxSize (k3s-userapps/github-runner/ci-reports.yaml). A policy
+         # can break the object store for every user, so this stays safe only while
+         # Argo CD is the one author of claims in this cluster.
+         obcAllowAdditionalConfigFields: "maxObjects,maxSize,bucketPolicy,bucketLifecycle"
   destination:
     server: https://kubernetes.default.svc
     namespace: rook-system
