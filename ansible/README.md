@@ -202,18 +202,25 @@ and is covered by the export only.
   and show as read-only in the web UI. Changing one restarts the container
   (about 15 s without the primary resolver; clients fall back to the router).
 - **Local DNS records** are written by external-dns through the API, as before.
-- **Storage**: the image and `/etc/pihole` (settings file, gravity) are on the
-  router's flash. The query database and the logs are on a RAM disk, so query
-  history is gone after a router reboot, and it keeps 3 days at most.
+- **Storage**: everything is on the microSD card in the router's USB port
+  (`usb1/pihole`): the image, `/etc/pihole` (settings file, gravity), the
+  query database and the logs. Query history survives a reboot and is kept
+  for 91 days.
+- **Without the card** Pi-hole does not start. The router's netwatch probe
+  then moves DNS to public resolvers: the internet keeps working, without ad
+  blocking and without internal names. Pi-hole retries every 10 s and comes
+  back by itself once the card is there (tested by unmounting the card).
+  Nothing is written to the router's flash meanwhile. That is why the image
+  is on the card too: with the image on flash and only the data on the card,
+  Pi-hole keeps running without the card and writes its database and logs to
+  folders the router creates on its flash.
 - **Not in the repo**: adlists, allow/deny domains, groups and clients. They
-  live in `pihole/etc` on the router; export them with Pi-hole's Teleporter
-  (Settings, Teleporter) if they ever grow beyond the default list.
+  live in `usb1/pihole/etc` on the card and are lost with it; export them
+  with Pi-hole's Teleporter (Settings, Teleporter) after changing them.
 - **Upgrades**: Renovate bumps `mikrotik_pihole_version`; merging that changes
   nothing until `task ansible:mikrotik` runs. The role then stops the
   container, the router pulls the new image, and the role starts it again and
-  waits for its health check. The router unpacks the new image next to the
-  old one, so the role first checks that the flash has room for both and
-  stops with a message when it has not.
+  waits for its health check.
 - **Running the role while Pi-hole is down**: the Taskfile reads passwords from
   OpenBao by name, and that name only resolves to the LAN through Pi-hole. The
   router therefore carries its own record for `openbao.kirillorlov.pro`; if
@@ -254,12 +261,12 @@ the router: http://192.168.178.3/ (LAN only, plain HTTP).
   history) are on a microSD card in the router's USB port (`usb1`), not on the
   512 MB flash. The flash has no room to unpack an image next to Pi-hole's,
   and the history database is written constantly. Without the card the
-  container does not start; Pi-hole does not depend on it.
-- **The card** was formatted once by hand. The command asks for confirmation,
-  which only works in an interactive terminal on the router:
-  `/disk format usb1 file-system=ext4 label=containers`. The role only makes
-  sure it is not shared over SMB/DLNA, which is this model's default for any
-  new disk.
+  container does not start.
+- **The card** holds both containers and was formatted once by hand. The
+  command asks for confirmation, which only works in an interactive terminal
+  on the router: `/disk format usb1 file-system=ext4 label=containers`. The
+  role only makes sure it is not shared over SMB/DLNA, which is this model's
+  default for any new disk.
 - **Router access**: MikroDash logs in to the API as `mikrodash`, a user whose
   group allows `read,test,api` only. It cannot change the router; its pages
   that would are refused by RouterOS.
@@ -319,7 +326,8 @@ contains.
    `/system reset-configuration no-defaults=yes skip-backup=yes run-after-reset=mikrotik.rsc`.
    A new device answers on 192.168.88.1 with the login printed on its label.
 4. Repeat the bootstrap above, commit the new `router-ca.crt`, then
-   `task ansible:mikrotik`. That also recreates the Pi-hole container; until
+   `task ansible:mikrotik`. That also recreates the Pi-hole container (the
+   card has to be in the router and formatted, see MikroDash below); until
    it is up nothing answers on 192.168.178.2, so give the machine you run it
    from another resolver and the `/etc/hosts` line for OpenBao.
 5. Pi-hole starts with the default adlist. external-dns restores the local

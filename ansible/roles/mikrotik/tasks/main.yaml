@@ -46,6 +46,21 @@
     data:
       - enabled: false
 
+# --- containers -------------------------------------------------------------
+
+# Fails when the card is missing. This model shares every new disk over SMB
+# and DLNA by default.
+- name: Container disk is present and not shared on the network
+  tags: [pihole, mikrodash]
+  community.routeros.api_find_and_modify:
+    path: disk
+    find:
+      slot: "{{ mikrotik_container_disk }}"
+    values:
+      smb-sharing: false
+      media-sharing: false
+    require_matches_min: "{{ 0 if ansible_check_mode else 1 }}"
+
 # --- Pi-hole ----------------------------------------------------------------
 
 - name: Pi-hole container

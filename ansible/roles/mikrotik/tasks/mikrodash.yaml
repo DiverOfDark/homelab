@@ -13,18 +13,6 @@
 # Not done here, because it happens in its web UI: the first administrator
 # account and the connection to the router (ansible/README.md).
 
-# Fails when the card is missing. This model shares every new disk over SMB
-# and DLNA by default.
-- name: Container disk is present and not shared on the network
-  community.routeros.api_find_and_modify:
-    path: disk
-    find:
-      slot: "{{ mikrotik_container_disk }}"
-    values:
-      smb-sharing: false
-      media-sharing: false
-    require_matches_min: "{{ 0 if ansible_check_mode else 1 }}"
-
 - name: MikroDash's network interface
   community.routeros.api_modify:
     path: interface veth
@@ -121,8 +109,10 @@
     - mikrotik_mikrodash_replace or mikrotik_mikrodash_restart
     - not ansible_check_mode
 
+# Deleting an unpacked image can take longer than the default 10 s.
 - name: Remove the container that is being replaced
   community.routeros.api:
+    timeout: 180
     path: container
     cmd: "remove .id={{ mikrotik_mikrodash_current['.id'] }}"
   when: mikrotik_mikrodash_replace
