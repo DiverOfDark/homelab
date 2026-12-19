@@ -130,7 +130,7 @@ spec:
           cephImage:
             repository: quay.io/ceph/ceph
             # renovate: datasource=docker depName=quay.io/ceph/ceph
-            tag: v21.2.0
+            tag: v21.2.1
             imagePullPolicy: Always
           operatorNamespace: rook-system
           revisionHistoryLimit: 1
