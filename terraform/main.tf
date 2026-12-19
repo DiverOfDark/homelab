@@ -29,6 +29,12 @@ terraform {
       source  = "registry.terraform.io/hashicorp/random"
       version = "~> 3.6"
     }
+    # Hetzner Object Storage has no API of its own for buckets: they are made
+    # through its S3 API, for which Hetzner's docs use this provider.
+    minio = {
+      source  = "aminueza/minio"
+      version = "3.49.0"
+    }
   }
 
   backend "local" {

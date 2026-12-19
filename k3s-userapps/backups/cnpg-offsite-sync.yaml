@@ -11,6 +11,9 @@
 # <ns>/<cluster>/ layout the bunny-store ObjectStore
 # (k3s-objects/cnpg-backup-policy.yaml) points at, so a restore from the
 # off-site copy works through that ObjectStore unchanged.
+# The same mirror goes to Hetzner Object Storage, once per location
+# (terraform/hetzner-object-storage.tf): the two copies there are written
+# independently, so an outage of one location does not hold up the other.
 # Never write into the Velero buckets: Velero's BackupStorageLocation uses their
 # root and goes Unavailable on any unknown top-level directory.
 #
@@ -63,7 +66,7 @@ spec:
                   echo "source $src: $srcn objects"
                   [ "$srcn" -gt 0 ] || { echo "source empty/unreadable, aborting"; exit 1; }
                   rc=0
-                  for dst in bunny:diverofdark-homelab-cnpg; do
+                  for dst in bunny:diverofdark-homelab-cnpg hel:diverofdark-homelab-cnpg-hel1 fsn:diverofdark-homelab-cnpg-fsn1; do
                     dstn=$(count "$dst"); dstn=${dstn:-0}
                     echo "dest $dst: $dstn objects"
                     if [ "$dstn" -gt 0 ] && [ $((srcn * 2)) -lt "$dstn" ]; then
@@ -91,6 +94,22 @@ spec:
                   valueFrom: {secretKeyRef: {name: backup-s3-credentials, key: bunny_cnpg_access_key}}
                 - name: RCLONE_CONFIG_BUNNY_SECRET_ACCESS_KEY
                   valueFrom: {secretKeyRef: {name: backup-s3-credentials, key: bunny_cnpg_secret_key}}
+                - {name: RCLONE_CONFIG_HEL_TYPE, value: s3}
+                - {name: RCLONE_CONFIG_HEL_PROVIDER, value: Other}
+                - {name: RCLONE_CONFIG_HEL_ENDPOINT, value: "https://hel1.your-objectstorage.com"}
+                - {name: RCLONE_CONFIG_HEL_REGION, value: hel1}
+                - name: RCLONE_CONFIG_HEL_ACCESS_KEY_ID
+                  valueFrom: {secretKeyRef: {name: backup-s3-credentials, key: hetzner_access_key}}
+                - name: RCLONE_CONFIG_HEL_SECRET_ACCESS_KEY
+                  valueFrom: {secretKeyRef: {name: backup-s3-credentials, key: hetzner_secret_key}}
+                - {name: RCLONE_CONFIG_FSN_TYPE, value: s3}
+                - {name: RCLONE_CONFIG_FSN_PROVIDER, value: Other}
+                - {name: RCLONE_CONFIG_FSN_ENDPOINT, value: "https://fsn1.your-objectstorage.com"}
+                - {name: RCLONE_CONFIG_FSN_REGION, value: fsn1}
+                - name: RCLONE_CONFIG_FSN_ACCESS_KEY_ID
+                  valueFrom: {secretKeyRef: {name: backup-s3-credentials, key: hetzner_access_key}}
+                - name: RCLONE_CONFIG_FSN_SECRET_ACCESS_KEY
+                  valueFrom: {secretKeyRef: {name: backup-s3-credentials, key: hetzner_secret_key}}
               resources:
                 requests: {cpu: 50m, memory: 128Mi}
                 limits: {memory: 512Mi}
