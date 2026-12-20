@@ -3,7 +3,11 @@ kind: VirtualMachine
 metadata:
   name: claw
 spec:
-  runStrategy: Always
+  # Stopped on 2026-12-20: nothing uses hermes any more (cash tracking moved
+  # to actualbudget-cashbot, bank sync to a CronJob, the voice assistant to its
+  # own web-search agent). Kept for a while in case something was missed; set
+  # this back to Always to start it again. The disk is untouched.
+  runStrategy: Halted
   dataVolumeTemplates:
     - metadata:
         name: claw-root

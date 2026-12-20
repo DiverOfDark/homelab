@@ -26,7 +26,8 @@ kind: Ingress
 metadata:
   annotations:
     cert-manager.io/cluster-issuer: acme-issuer
-    hugin.dev/enabled: "true"
+    # Off while the VM is stopped.
+    hugin.dev/enabled: "false"
     hugin.dev/href: "https://hermes-ui.kirillorlov.pro"
     hugin.dev/group: Apps
     hugin.dev/name: Hermes
