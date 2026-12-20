@@ -15,7 +15,15 @@ locals {
   # of k3s-apps/litellm.yaml. The app name is the key's alias in LiteLLM's UI
   # and metrics, and the OpenBao path below.
   litellm_app_keys = {
-    trackhound = ["cheapest-openai"]
+    trackhound      = ["cheapest-openai"]
+    crier           = ["cheapest-openai"]
+    hugin           = ["cheapest-openai"]
+    voice-assistant = ["cheapest-openai", "voice-openai"]
+    # Not apps in the cluster: Claude Code and Codex on a PC, each on its
+    # own subscription. Read the key with
+    # `bao kv get -field=key secret/litellm/<name>-key`.
+    claude-code = ["anthropic/*"]
+    codex       = ["gpt-*", "codex-*"]
   }
 }
 

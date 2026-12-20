@@ -20,6 +20,11 @@ spec:
         # Deployment on each new build.
         podAnnotations:
           gitimage.dev/image.crier: crier
+          # Restart when the Secret changes: the pod reads its keys into the
+          # environment only at start. Reloader reads this from the pod
+          # template too; the chart has no value for the Deployment's own
+          # annotations.
+          reloader.stakater.com/auto: "true"
 
         persistence:
           enabled: true
@@ -31,15 +36,21 @@ spec:
           hnTop: 10
           lobstersTop: 10
           initialPosts: 3
-          openaiModel: gpt-5.4-mini
+          # Through the LiteLLM gateway (k3s-apps/litellm.yaml), which records
+          # usage under crier's own key and forwards to OpenAI. No model here:
+          # the gateway decides which model `cheapest-openai` is (gpt-6-luna when
+          # this was written; gpt-5.4-mini before the gateway).
+          openaiUrl: http://litellm.litellm.svc.cluster.local:4000/v1/chat/completions
+          openaiModel: cheapest-openai
           openaiReasoningEffort: low
 
         secrets:
           existingSecret: crier
 
         additionalObjects:
-          # OpenBao: secret/crier holds telegram_bot_token and telegram_chat_id;
-          # the OpenAI key is shared with trackhound.
+          # OpenBao: secret/crier holds telegram_bot_token and telegram_chat_id.
+          # OPENAI_API_KEY is crier's key for the LiteLLM gateway, made by tofu
+          # (terraform/litellm.tf), not an OpenAI key.
           - apiVersion: external-secrets.io/v1
             kind: ExternalSecret
             metadata:
@@ -64,8 +75,8 @@ spec:
                     property: telegram_chat_id
                 - secretKey: OPENAI_API_KEY
                   remoteRef:
-                    key: trackhound
-                    property: openai_api_key
+                    key: litellm/crier-key
+                    property: key
 
           - apiVersion: gitimage.dev/v1alpha1
             kind: GitImage

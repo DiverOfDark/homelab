@@ -48,13 +48,21 @@ spec:
         # home, not on the edge: the status page itself never needs it.
         generator:
           enabled: true
-          model: gpt-5.4-mini
+          # Through the LiteLLM gateway (k3s-apps/litellm.yaml), which records
+          # usage under hugin's own key and forwards to OpenAI. No model here:
+          # the gateway decides which model `cheapest-openai` is (gpt-6-luna when
+          # this was written; gpt-5.4-mini before the gateway).
+          apiUrl: http://litellm.litellm.svc.cluster.local:4000/v1/responses
+          model: cheapest-openai
           reasoningEffort: medium
           apiKeySecret:
             name: hugin-ai
             key: OPENAI_API_KEY
           podAnnotations:
             gitimage.dev/image.hugin: hugin
+            # Restart when the key's Secret changes: it is read into the
+            # environment only at start.
+            reloader.stakater.com/auto: "true"
           resources:
             requests:
               cpu: 10m
@@ -63,7 +71,8 @@ spec:
               memory: 128Mi
 
         additionalObjects:
-          # The OpenAI key is shared with trackhound and crier.
+          # hugin's key for the LiteLLM gateway, made by tofu
+          # (terraform/litellm.tf), not an OpenAI key.
           - apiVersion: external-secrets.io/v1
             kind: ExternalSecret
             metadata:
@@ -80,8 +89,8 @@ spec:
               data:
                 - secretKey: OPENAI_API_KEY
                   remoteRef:
-                    key: trackhound
-                    property: openai_api_key
+                    key: litellm/hugin-key
+                    property: key
 
           # Password of the read-only RouterOS user for the MikroTik widget.
           - apiVersion: external-secrets.io/v1
