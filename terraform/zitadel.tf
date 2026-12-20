@@ -389,6 +389,73 @@ resource "zitadel_sms_provider_twilio" "twilio" {
   set_active    = true
 }
 
+# --- LiteLLM (LLM gateway, k3s-apps/litellm.yaml) ---
+#
+# Its admin UI signs in through Zitadel. Anyone who can sign in becomes a
+# LiteLLM user, so the app has its own project with project_role_check: only
+# users granted a role here get past Zitadel at all. LiteLLM makes the user
+# whose id is PROXY_ADMIN_ID its admin; that id is the Zitadel user id (the
+# `sub` claim), handed over through OpenBao below.
+resource "zitadel_project" "litellm" {
+  name               = "LiteLLM"
+  org_id             = var.zitadel_org_id
+  project_role_check = true
+}
+
+resource "zitadel_project_role" "litellm_admin" {
+  org_id       = var.zitadel_org_id
+  project_id   = zitadel_project.litellm.id
+  role_key     = "admin"
+  display_name = "LiteLLM admin"
+}
+
+resource "zitadel_user_grant" "kirill_litellm_admin" {
+  org_id     = var.zitadel_org_id
+  project_id = zitadel_project.litellm.id
+  user_id    = one(data.zitadel_human_users.kirill.user_ids)
+  role_keys  = [zitadel_project_role.litellm_admin.role_key]
+}
+
+resource "zitadel_application_oidc" "litellm" {
+  org_id                      = var.zitadel_org_id
+  project_id                  = zitadel_project.litellm.id
+  name                        = "LiteLLM"
+  redirect_uris               = ["https://litellm.kirillorlov.pro/sso/callback"]
+  post_logout_redirect_uris   = ["https://litellm.kirillorlov.pro/ui"]
+  response_types              = ["OIDC_RESPONSE_TYPE_CODE"]
+  grant_types                 = ["OIDC_GRANT_TYPE_AUTHORIZATION_CODE"]
+  app_type                    = "OIDC_APP_TYPE_WEB"
+  auth_method_type            = "OIDC_AUTH_METHOD_TYPE_BASIC"
+  version                     = "OIDC_VERSION_1_0"
+  access_token_type           = "OIDC_TOKEN_TYPE_JWT"
+  id_token_userinfo_assertion = true
+}
+
+# The master key signs in to the API as admin and is what the LiteLLM tofu
+# provider will use; the salt key encrypts credentials LiteLLM stores in its
+# database and must never change once anything is stored. Both must start
+# with "sk-". Consumed in-cluster by ESO (k3s-apps/litellm.yaml).
+resource "random_password" "litellm_master_key" {
+  length  = 48
+  special = false
+}
+
+resource "random_password" "litellm_salt_key" {
+  length  = 48
+  special = false
+}
+
+resource "vault_kv_secret_v2" "litellm" {
+  mount = "secret"
+  name  = "litellm"
+
+  data_json = jsonencode({
+    master_key    = "sk-${random_password.litellm_master_key.result}"
+    salt_key      = "sk-${random_password.litellm_salt_key.result}"
+    admin_user_id = one(data.zitadel_human_users.kirill.user_ids)
+  })
+}
+
 # --- Store all OIDC credentials in OpenBao ---
 
 locals {
@@ -415,6 +482,8 @@ locals {
     headlamp = zitadel_application_oidc.headlamp
     # Consumed in-cluster by ESO (k3s-apps/ceph-dashboard-sso.yaml)
     ceph_dashboard = zitadel_application_oidc.ceph_dashboard
+    # Consumed in-cluster by ESO (k3s-apps/litellm.yaml)
+    litellm = zitadel_application_oidc.litellm
   }
 }
 
