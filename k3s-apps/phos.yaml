@@ -39,9 +39,6 @@ spec:
         nodeSelector:
           kubernetes.io/hostname: asgard
 
-        phos:
-          comfyuiUrl: "http://192.168.178.126:8188"
-
         oidc:
           issuer: "https://auth.kirillorlov.pro"
           externalSecret:
