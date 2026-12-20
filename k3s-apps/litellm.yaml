@@ -175,6 +175,38 @@ spec:
                   litellm_params:
                     model: openai/gpt-luna-latest
                     api_key: os.environ/OPENAI_API_KEY
+                # The small tier that crier and hugin were on before the
+                # gateway (gpt-5.4-mini when this was written).
+                - model_name: small-openai
+                  litellm_params:
+                    model: openai/gpt-mini-latest
+                    api_key: os.environ/OPENAI_API_KEY
+                # Speech-to-speech for voice-assistant, on the Live API
+                # (WS /v1/live/sessions). LiteLLM has no `-latest` name for
+                # this family, so the version is here, in one place.
+                - model_name: voice-openai
+                  litellm_params:
+                    model: openai/gpt-live-1.1
+                    api_key: os.environ/OPENAI_API_KEY
+
+                # Claude Code and Codex on a PC, each on its user's own
+                # subscription. No key here on purpose: the client sends its
+                # subscription login, LiteLLM forwards it and records the
+                # usage under the client's LiteLLM key (sent in the
+                # x-litellm-api-key header).
+                - model_name: anthropic/*
+                  litellm_params:
+                    model: anthropic/*
+                - model_name: gpt-*
+                  litellm_params:
+                    model: chatgpt/gpt-*
+                  model_info:
+                    mode: responses
+                - model_name: codex-*
+                  litellm_params:
+                    model: chatgpt/codex-*
+                  model_info:
+                    mode: responses
               litellm_settings:
                 callbacks:
                   - prometheus
