@@ -1,0 +1,53 @@
+# AppBahn itself, dogfooded: every commit of master of the private
+# DiverOfDark/appbahn-dev repository, built and deployed in-cluster. Its
+# deployment lives in that repository under deploy/homelab/, so changes to it
+# ship in that repository's pull requests:
+# - the chart deploy/charts/appbahn, with deploy/homelab/values.yaml: the
+#   controller and the curated templates;
+# - the manifests of deploy/homelab/: the GitImage that builds the
+#   controller's image from each commit of master (deploy/homelab/Dockerfile,
+#   a plain Rust and pnpm build, no Nix) and its deploy key.
+#
+# The repository credentials are k3s-apps/appbahn-site.yaml's (one read-only
+# deploy key, OpenBao secret/appbahn-site).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: appbahn
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  sources:
+    - repoURL: git@github.com:DiverOfDark/appbahn-dev.git
+      targetRevision: master
+      path: deploy/charts/appbahn
+      helm:
+        releaseName: appbahn
+        valueFiles:
+          - $values/deploy/homelab/values.yaml
+    - repoURL: git@github.com:DiverOfDark/appbahn-dev.git
+      targetRevision: master
+      ref: values
+      path: deploy/homelab
+      directory:
+        exclude: values.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: appbahn-system
+  # GitImage's roller pins gitimage.dev/revision.* and digest.* on the
+  # controller's Deployment (field manager gitimage-controller); Argo must
+  # not revert it.
+  ignoreDifferences:
+    - group: apps
+      kind: Deployment
+      managedFieldsManagers: [gitimage-controller]
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+      - RespectIgnoreDifferences=true
