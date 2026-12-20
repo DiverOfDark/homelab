@@ -64,11 +64,39 @@ subjects:
     name: renovate-agent
     namespace: github-runner
 ---
+# The agents' key for the LiteLLM gateway (k3s-apps/litellm.yaml), made by tofu
+# (terraform/litellm.tf). It lets an agent send its Claude requests through the gateway,
+# still on its own subscription token, so that its usage is recorded there.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: litellm-renovate-agent
+  namespace: github-runner
+spec:
+  secretStoreRef:
+    name: openbao-store
+    kind: ClusterSecretStore
+  refreshInterval: "1h"
+  target:
+    name: litellm-renovate-agent
+    creationPolicy: Owner
+    deletionPolicy: Retain
+  data:
+    - secretKey: key
+      remoteRef:
+        key: litellm/renovate-agent-key
+        property: key
+---
 # Container-hook template for the `renovate-agent` scale set. Unlike hook-extension (the
 # Homelab CI/CD one) it sets no DOCKER_HOST: the agent has no business with shared-dind.
 # The pull-only attic token (to pull the dev shell from the cache) comes in as env from
 # the attic-ci Secret, because the ServiceAccount cannot read Secrets through the API.
 # agent.py strips it from the model's environment.
+#
+# LITELLM_URL and LITELLM_KEY are where the LiteLLM gateway is and the agents' key for
+# it. They only make the gateway available: an agent goes through it once its own code
+# hands them to Claude (as ANTHROPIC_BASE_URL and an x-litellm-api-key header). The
+# Secret is optional so that a job still starts without it and goes straight to Anthropic.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -95,6 +123,14 @@ data:
                 secretKeyRef:
                   name: attic-ci
                   key: pull_token
+            - name: LITELLM_URL
+              value: http://litellm.litellm.svc.cluster.local:4000
+            - name: LITELLM_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: litellm-renovate-agent
+                  key: key
+                  optional: true
           resources:
             requests:
               cpu: "100m"
