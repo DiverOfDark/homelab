@@ -78,6 +78,7 @@ mikrotik_dns_fallback: [1.1.1.1, 9.9.9.9]
 mikrotik_dns_static:
   - { name: router.lan, type: A, address: "{{ mikrotik_host }}", comment: defconf }
   - { name: openbao.kirillorlov.pro, type: A, address: 192.168.179.12, comment: needed to run ansible while Pi-hole is down }
+  - { name: quasar.kirillorlov.pro, type: A, address: 192.168.178.21, comment: workstation; same record as in Pi-hole }
 
 # IP services. Management stays reachable from the LAN only (tailnet clients
 # arrive NATed to a node's LAN address). api-ssl is what ansible itself uses;
@@ -126,6 +127,10 @@ mikrotik_unfiltered_dns: ["{{ mikrotik_pihole }}", 1.1.1.1]
 mikrotik_static_leases:
   # phos reaches ComfyUI on this desktop by address (k3s-apps/phos.yaml).
   - { name: comfyui, address: 192.168.178.126 }
+  # The workstation, which now and then serves something to the LAN or the
+  # cluster. Below the pool on purpose: quasar.kirillorlov.pro points here
+  # (k3s-userapps/externaldns/cluster-dns-endpoint.yaml and mikrotik_dns_static).
+  - { name: quasar, address: 192.168.178.21 }
 
 # The encrypted config export (repo root /backups), fetched over SSH as this
 # RouterOS user with the operator's own SSH key.
