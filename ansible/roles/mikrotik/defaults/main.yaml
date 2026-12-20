@@ -125,8 +125,6 @@ mikrotik_unfiltered_dns: ["{{ mikrotik_pihole }}", 1.1.1.1]
 # Fixed leases. The MAC addresses are not in this (public) repo: they come
 # from OpenBao, secret/mikrotik field lease_macs, a JSON object name -> MAC.
 mikrotik_static_leases:
-  # phos reaches ComfyUI on this desktop by address (k3s-apps/phos.yaml).
-  - { name: comfyui, address: 192.168.178.126 }
   # The workstation, which now and then serves something to the LAN or the
   # cluster. Below the pool on purpose: quasar.kirillorlov.pro points here
   # (k3s-userapps/externaldns/cluster-dns-endpoint.yaml and mikrotik_dns_static).
