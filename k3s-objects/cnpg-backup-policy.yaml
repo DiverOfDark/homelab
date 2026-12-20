@@ -48,6 +48,16 @@ spec:
         apiVersions: ["v1"]
         operations: ["CREATE", "UPDATE"]
         resources: ["clusters"]
+  # A Cluster whose WAL archiver writes to an ObjectStore of its own, such as
+  # an AppBahn Postgres with its backup slot filled, backs up there on its
+  # own ScheduledBackup: no yggdrasil/bunny targets for it. A Cluster without
+  # the plugin gets yggdrasil-store from cnpg-wal-archiver, so it matches.
+  matchConditions:
+    - name: archives-to-yggdrasil
+      expression: >-
+        !object.spec.?plugins.orValue([]).exists(p,
+          p.name == 'barman-cloud.cloudnative-pg.io'
+          && p.?parameters.?barmanObjectName.orValue('yggdrasil-store') != 'yggdrasil-store')
   # ownerReferences -> Cluster on every downstream, so k8s GC cascades on
   # Cluster deletion and ArgoCD nests these under the (git-managed) Cluster
   # in its resource tree, instead of flagging them as missing from git.
