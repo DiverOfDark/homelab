@@ -40,14 +40,14 @@
       ansible.builtin.wait_for_connection:
         timeout: 60
 
-- name: Tailnet members (yggdrasil, alfheimr, hermes, freya, ...)
+- name: Tailnet members (yggdrasil, alfheimr, freya, ...)
   hosts: tailnet_members
   roles:
     - base
     - tailscale
   post_tasks: *ssh_lockout_guard
 
-- name: Hermes VMs — dashboard reverse proxy (hermes, freya)
+- name: Hermes VMs — dashboard reverse proxy (freya)
   hosts: hermes_vms
   roles:
     - hermes

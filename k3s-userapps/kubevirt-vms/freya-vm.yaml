@@ -12,8 +12,8 @@ spec:
       spec:
         pvc:
           # RWX + Block is what makes this VM live-migratable — KubeVirt refuses
-          # to migrate a VMI whose PVCs aren't shared. claw-root predates this
-          # and is stuck RWO (accessModes are immutable after binding).
+          # to migrate a VMI whose PVCs aren't shared. It has to be set at
+          # creation: accessModes are immutable after binding.
           accessModes:
             - ReadWriteMany
           storageClassName: ceph-block

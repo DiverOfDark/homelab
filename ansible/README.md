@@ -84,55 +84,18 @@ WARP / cloudflared SSH. Bootstrap it by hand:
    `yggdrasil.ts.kirillorlov.pro` in Phase 3 — cloudflared on yggdrasil stays
    up until Phase 7.
 
-## Hermes (KubeVirt VM)
+## Freya (KubeVirt VM running hermes-agent)
 
-The "claw" KubeVirt VM (exposed as hermes) runs the hermes voice-assistant agent.
-It is a Debian VM inside the cluster. The Tailscale hostname follows the VM name ("claw").
-
-Bootstrap tailscale (one-time):
-
-1. Get preauth key: `bao kv get -field=authkey secret/headscale`
-
-2. Reach the VM for initial bootstrap (if tailscale isn't installed yet):
-   - `virtctl console claw -n kubevirt-vms`, or
-   - `ssh diverofdark@192.168.179.20` (if your workstation is on the LAN and can reach the MetalLB IP).
-
-3. Inside the VM:
-   ```sh
-   curl -fsSL https://tailscale.com/install.sh | sh
-   tailscale up --login-server=https://headscale.kirillorlov.pro --authkey=<key>
-   tailscale status
-   ```
-
-4. Add to `inventory/hosts.yaml` under `tailnet_members`:
-   ```yaml
-   hermes:
-     ansible_host: claw.ts.kirillorlov.pro
-     ansible_user: diverofdark
-     ansible_become: true
-     nftables_open_tcp_ports: [8642, 9119, 9100]
-   ```
-
-   Ports:
-   - 8642: Hermes API
-   - 9119: Hermes WebUI
-   - 9100: node-exporter (for monitoring)
-
-   (Tailscale is used for Ansible reachability now that the VM has joined the tailnet.)
-
-5. Run the playbook. From now on Ansible manages it over the tailnet (base + tailscale).
-
-## Freya (KubeVirt VM — second hermes instance)
-
-`freya` is a second Debian KubeVirt VM (`k3s-userapps/kubevirt-vms/freya-*.yaml`)
-running its own hermes-agent, for Kirill's wife. It is a copy of the claw/hermes
-VM with two deliberate differences:
+`freya` is a Debian KubeVirt VM (`k3s-userapps/kubevirt-vms/freya-*.yaml`)
+running hermes-agent, for Kirill's wife. (A first VM of this kind, `claw` /
+hermes, was retired in December 2026.) Two things about it are deliberate:
 
 - its root DataVolume is **RWX + Block**, and the VM sets
   `evictionStrategy: LiveMigrate`, so it live-migrates instead of being shut
-  down when a node drains. (`claw-root` is stuck RWO — accessModes are
-  immutable once the PVC is bound, so claw still can't migrate.)
-- no `sa-disk` / cluster-admin ServiceAccount — freya only runs hermes.
+  down when a node drains. This has to be set at creation: accessModes are
+  immutable once the PVC is bound.
+- no cluster-admin ServiceAccount disk — the agent has no access to the
+  cluster.
 
 Endpoints: `freya-api` LoadBalancer on `192.168.179.22`
 (:22 → guest :22320, :8642 API, :9119 WebUI), Ingresses `freya.kirillorlov.pro`
@@ -153,14 +116,14 @@ Bootstrap tailscale (one-time):
    tailscale status
    ```
 
-4. Install hermes-agent in `~/.hermes` (app-managed, same as on hermes) — do
+4. Install hermes-agent in `~/.hermes` (app-managed) — do
    this *before* the playbook: the `hermes` role edits `~/.hermes/.env` and
    fails if it doesn't exist yet. Give freya its **own** Telegram bot token /
-   API key; sharing hermes's would make both instances poll the same bot.
+   API key: Telegram allows one reader per bot token.
 
 5. `ansible-playbook playbooks/site.yaml --limit freya` — base hardening +
-   tailscale + the `hermes` role (caddy, `hermes-dashboard` user unit). Both
-   VMs are covered by the `hermes_vms` group.
+   tailscale + the `hermes` role (caddy, `hermes-dashboard` user unit), which
+   runs on the `hermes_vms` group.
 
 Check migratability once it is running:
 

@@ -3,8 +3,8 @@ all:
     # All hosts are Debian — pin the interpreter so mitogen never runs
     # discovery. Discovery spawns multiple SSH contexts per host (python3.14
     # probe → python3.13 → /usr/bin/python3.13) and races its own refcounting,
-    # which intermittently killed connections mid-task (worst on hermes, whose
-    # tailscale path is slowest).
+    # which intermittently killed connections mid-task (worst on the KubeVirt
+    # VMs, whose tailscale path is slowest).
     ansible_python_interpreter: /usr/bin/python3
   children:
     headscale:
@@ -22,9 +22,9 @@ all:
         # NOTE: this override does NOT take effect. Group vars written inline
         # in the inventory file are precedence 3; inventory/group_vars/all.yaml
         # is precedence 4 and wins, so every host here actually runs sshd on
-        # 22320 (verified on hermes and freya). Kept and documented rather than
+        # 22320 (verified on freya). Kept and documented rather than
         # silently dropped: actually moving these hosts to :22 would break the
-        # hermes-api / freya-api Services, which forward :22 -> :22320.
+        # freya-api Service, which forwards :22 -> :22320.
         ssh_port: 22
       hosts:
         yggdrasil:
@@ -45,17 +45,20 @@ all:
           # 5353 mDNS.
           nftables_open_tcp_ports: [9100]
           nftables_open_udp_ports: [5353]
-        hermes:
-          # KubeVirt VM (in kubevirt-vms ns, name=claw) running the hermes voice-assistant agent.
-          # Reached via the hermes-api LoadBalancer (OpenSSH on guest :22320):
-          # the VM's tailscale path (behind pod-network masquerade) flaps under
-          # load and kept killing ansible runs. Interactive fallback over the
-          # tailnet: hermes.ts.kirillorlov.pro (Tailscale SSH, port 22).
-          ansible_host: 192.168.179.20
+        freya:
+          # KubeVirt VM (kubevirt-vms ns, name=freya) running hermes-agent for
+          # Kirill's wife. Its root PVC is RWX/Block so the VM can live-migrate
+          # between nodes.
+          # Reached via the freya-api LoadBalancer (OpenSSH on guest :22320,
+          # ssh_port from group_vars/all.yaml): a KubeVirt VM's tailscale path
+          # (behind pod-network masquerade) flaps under load and kills ansible
+          # runs. Interactive fallback over the tailnet:
+          # freya.ts.kirillorlov.pro (Tailscale SSH, port 22).
+          ansible_host: 192.168.179.22
           ansible_user: diverofdark
           ansible_become: true
           # Ports that must be open on the VM's main interface (nftables):
-          # - 8642: hermes API (used by voice-assistant bot via K8s Service)
+          # - 8642: hermes API
           # - 9119: hermes WebUI (exposed via Ingress)
           # - 9100: node-exporter (scraped over Tailscale via ScrapeConfig)
           # Note: traffic over tailscale0 is allowed by default in the base role.
@@ -64,32 +67,15 @@ all:
           # into cluster I/O. zram is the primary swap; /swapfile is only an
           # emergency overflow (see roles/base/tasks/swap.yaml).
           swap_use_zram: true
-        freya:
-          # KubeVirt VM (kubevirt-vms ns, name=freya) running a second hermes
-          # instance for Kirill's wife. Same shape as hermes, except its root
-          # PVC is RWX/Block so the VM can live-migrate between nodes.
-          # Managed over the tailnet (MagicDNS): ansible_port stays 22, which
-          # is Tailscale SSH — the guest's own sshd is on 22320, same as hermes
-          # (ssh_port from group_vars/all.yaml). If the tailscale path flaps
-          # under load the way hermes' does, switch ansible_host to the
-          # freya-api LoadBalancer at 192.168.179.22, whose :22 -> :22320.
-          ansible_host: 192.168.179.22
-          ansible_user: diverofdark
-          ansible_become: true
-          # Same port set as hermes: 8642 API, 9119 WebUI, 9100 node-exporter.
-          nftables_open_tcp_ports: [8642, 9119, 9100]
-          # Ceph RBD root disk — see the note on hermes above.
-          swap_use_zram: true
     # Hosts running the hermes-agent stack (caddy + dashboard user unit).
     hermes_vms:
       vars:
-        # Both are KubeVirt VMs on an IPv4-only pod network (masquerade, guest
+        # KubeVirt VMs are on an IPv4-only pod network (masquerade, guest
         # gets 10.0.2.2/24 and nothing else). IPv6 bought us nothing there but a
         # 120s systemd-networkd-wait-online timeout on every boot, because the
         # link never reaches "routable" while it waits for RA/DHCPv6 that no one
         # sends. Deliberately includes tailscale0 — the tailnet runs IPv4-only
-        # (100.64.0.0/10) on these two hosts.
+        # (100.64.0.0/10) on these hosts.
         disable_ipv6: true
       hosts:
-        hermes:
         freya:
