@@ -83,50 +83,6 @@ spec:
               hugin.dev/widget.type: "alertmanager"
               hugin.dev/widget.url: "http://prometheus-kube-prometheus-alertmanager.prometheus.svc.cluster.local:9093"
               hugin.dev/widget.hint: "Show alert counts from /api/v2/alerts: firing (active, not silenced or inhibited), silenced and inhibited, plus the number of active silences. Use the active/silenced/inhibited query filters to keep responses small."
-          templateFiles:
-            telegram.tmpl: |-
-              {{ define "telegram.message" }}
-              {{- $status := .Status | toUpper -}}
-              {{- $isFiring := eq .Status "firing" -}}
-              {{- $maxAlerts := 3 -}}
-              <b>{{ if $isFiring }}🚨{{ else }}✅{{ end }} {{ $status }}</b>
-              <b>Namespace:</b> {{ .GroupLabels.namespace }}
-              <b>Alerts:</b> {{ len .Alerts }}
-              {{- if .CommonLabels.severity }}
-              <b>Severity:</b> {{ .CommonLabels.severity }}
-              {{- end }}
-
-              {{- range $i, $alert := .Alerts }}
-              {{- if lt $i $maxAlerts }}
-
-              <b>{{ $alert.Labels.alertname }}</b>{{ if $alert.Labels.instance }} <code>{{ $alert.Labels.instance }}</code>{{ end }}
-              {{- if $alert.Annotations.summary }}
-              {{ $alert.Annotations.summary }}
-              {{- else if $alert.Annotations.message }}
-              {{ $alert.Annotations.message }}
-              {{- else if $alert.Annotations.description }}
-              {{ $alert.Annotations.description }}
-              {{- end }}
-              {{- if $alert.Labels.pod }}
-              <b>Pod:</b> <code>{{ $alert.Labels.pod }}</code>
-              {{- end }}
-              {{- if $alert.Labels.node }}
-              <b>Node:</b> <code>{{ $alert.Labels.node }}</code>
-              {{- end }}
-              {{- if $alert.Labels.job }}
-              <b>Job:</b> <code>{{ $alert.Labels.job }}</code>
-              {{- end }}
-              {{- if $alert.GeneratorURL }}
-              <a href="{{ $alert.GeneratorURL }}">source</a>
-              {{- end }}
-              {{- end }}
-              {{- end }}
-
-              {{- if gt (len .Alerts) $maxAlerts }}
-
-              <i>Additional alerts omitted to fit Telegram limits.</i>
-              {{- end }}
-              {{ end }}
           config:
             global:
               resolve_timeout: 5m
@@ -153,31 +109,15 @@ spec:
                   - 'namespace'
               - target_matchers:
                   - 'alertname = InfoInhibitor'
+            # Alerts are not sent anywhere: they are read in the Alertmanager
+            # UI and on the status page (hugin). The Telegram receiver was
+            # removed on 2026-12-20; to be notified again, add a receiver and
+            # make it the route's receiver.
             route:
-              group_by: ['namespace']
-              group_wait: 30s
-              group_interval: 5m
-              repeat_interval: 12h
-              receiver: 'telegram-homelab'
-              routes:
-                - receiver: 'null'
-                  matchers:
-                    - alertname =~ "Watchdog|InfoInhibitor|KubeClientCertificateExpiration"
+              receiver: 'null'
             receivers:
               - name: 'null'
-              - name: 'telegram-homelab'
-                telegram_configs:
-                  - bot_token_file: /etc/alertmanager/secrets/alertmanager-telegram-auth/telegram_bot_token
-                    chat_id: -1003509565932
-                    message_thread_id: 20
-                    parse_mode: 'HTML'
-                    send_resolved: true
-                    message: '{{ template "telegram.message" . }}'
-            templates:
-              - '/etc/alertmanager/config/*.tmpl'
           alertmanagerSpec:
-            secrets:
-              - alertmanager-telegram-auth
             storage:
               volumeClaimTemplate:
                 spec:

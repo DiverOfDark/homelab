@@ -16,9 +16,9 @@
 # Actual once and the bot reuses it from then on.
 #
 # Only the Telegram user in TELEGRAM_ALLOWED_USERS is answered, and only in a
-# private chat. The bot token is the one Alertmanager sends with
-# (OpenBao secret/alertmanager): Telegram allows one reader per token, so no
-# other program may poll that bot.
+# private chat. The bot token is the one Alertmanager used to send alerts with,
+# which is why it lives in OpenBao at secret/alertmanager. Telegram allows one
+# reader per token, so no other program may poll that bot.
 #
 # It writes through POST .../transactions, not .../transactions/import. Import
 # treats an entry with the same amount within seven days as a duplicate and

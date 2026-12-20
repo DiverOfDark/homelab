@@ -4,8 +4,8 @@
 # jotunheimr and stopped, leaving asgard cordoned. Nobody noticed for a day;
 # workloads piled onto 4-core muspelheimr (101% CPU), which caused cluster-wide
 # probe-timeout restart storms and made the DB clusters look broken. These
-# rules make each link of that chain page on Telegram instead of failing
-# silently. tuppr metrics come from its ServiceMonitor (monitoring.serviceMonitor
+# rules make each link of that chain an alert instead of failing silently
+# (shown in Alertmanager; nothing sends them on since 2026-12-20). tuppr metrics come from its ServiceMonitor (monitoring.serviceMonitor
 # in k3s-apps/tuppr.yaml); the rest is kube-state-metrics / node_exporter.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
