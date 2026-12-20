@@ -175,12 +175,6 @@ spec:
                   litellm_params:
                     model: openai/gpt-luna-latest
                     api_key: os.environ/OPENAI_API_KEY
-                # The small tier that crier and hugin were on before the
-                # gateway (gpt-5.4-mini when this was written).
-                - model_name: small-openai
-                  litellm_params:
-                    model: openai/gpt-mini-latest
-                    api_key: os.environ/OPENAI_API_KEY
                 # Speech-to-speech for voice-assistant, on the Live API
                 # (WS /v1/live/sessions). LiteLLM has no `-latest` name for
                 # this family, so the version is here, in one place.

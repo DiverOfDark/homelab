@@ -16,8 +16,8 @@ locals {
   # and metrics, and the OpenBao path below.
   litellm_app_keys = {
     trackhound      = ["cheapest-openai"]
-    crier           = ["small-openai"]
-    hugin           = ["small-openai"]
+    crier           = ["cheapest-openai"]
+    hugin           = ["cheapest-openai"]
     voice-assistant = ["cheapest-openai", "voice-openai"]
     # Not apps in the cluster: Claude Code and Codex on a PC, each on its
     # own subscription. Read the key with

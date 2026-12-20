@@ -50,9 +50,10 @@ spec:
           enabled: true
           # Through the LiteLLM gateway (k3s-apps/litellm.yaml), which records
           # usage under hugin's own key and forwards to OpenAI. No model here:
-          # the gateway decides which model `small-openai` is.
+          # the gateway decides which model `cheapest-openai` is (gpt-6-luna when
+          # this was written; gpt-5.4-mini before the gateway).
           apiUrl: http://litellm.litellm.svc.cluster.local:4000/v1/responses
-          model: small-openai
+          model: cheapest-openai
           reasoningEffort: medium
           apiKeySecret:
             name: hugin-ai
