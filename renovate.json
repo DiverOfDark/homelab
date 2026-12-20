@@ -40,6 +40,14 @@
       ]
     },
     {
+      "description": "LiteLLM: the chart version is the LiteLLM version (k3s-apps/litellm.yaml), and the image is pinned next to it by digest; bump both in one PR.",
+      "groupName": "litellm",
+      "matchPackageNames": [
+        "ghcr.io/berriai/litellm",
+        "ghcr.io/berriai/litellm/chart/litellm"
+      ]
+    },
+    {
       "matchUpdateTypes": [
         "patch"
       ],
@@ -157,6 +165,17 @@
       ],
       "matchStrings": [
         "#\\s*renovate:\\s*datasource=(?<datasource>\\S+)\\s+depName=(?<depName>\\S+)\\s+(?:[\\w-]+_)?(?:version|tag):\\s*[\"']?(?<currentValue>[\\w+\\.\\-]*)"
+      ]
+    },
+    {
+      "description": "litellm-image-digest: an image given as separate `tag:` and `digest:` values, as the LiteLLM chart wants it (k3s-apps/litellm.yaml). With a digest set the tag is only a label, so both lines must move together: a tag bumped alone would keep running the old image. Marked `# renovate-digest:` so that the generic `# renovate:` manager above does not also match the tag line.",
+      "customType": "regex",
+      "datasourceTemplate": "docker",
+      "managerFilePatterns": [
+        "/(^|/).*\\.y[a]?ml$/"
+      ],
+      "matchStrings": [
+        "#\\s*renovate-digest:\\s*depName=(?<depName>\\S+)\\s+tag:\\s*[\"']?(?<currentValue>[\\w+\\.\\-]+)[\"']?\\s+digest:\\s*[\"']?(?<currentDigest>sha256:[a-f0-9]+)"
       ]
     }
   ],

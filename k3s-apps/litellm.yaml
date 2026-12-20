@@ -1,0 +1,304 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: litellm
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    # LiteLLM: one gateway in front of every model provider, so that each app
+    # has its own key, its usage is recorded in one place, and a model can be
+    # swapped here without touching the apps.
+    repoURL: ghcr.io/berriai/litellm/chart
+    chart: litellm
+    # The chart version is the LiteLLM version. Renovate bumps it together with
+    # the image below (group "litellm" in renovate.json).
+    targetRevision: 1.114.2
+    helm:
+      releaseName: litellm
+      valuesObject:
+        fullnameOverride: litellm
+
+        # With a digest set the tag is only a label: the digest decides what
+        # runs. Renovate updates both lines together (the litellm-image-digest
+        # customManager in renovate.json).
+        image:
+          # renovate-digest: depName=ghcr.io/berriai/litellm
+          tag: v1.114.2
+          digest: sha256:bbd6a42197374609fba9da8ca2e4a48d96cae2c60662d94ecd4627fe3481bec3
+
+        # One pod serving the API, the management routes and the admin UI. The
+        # chart's default is three Deployments, which is for much more load
+        # than this cluster has. In this mode everything under `gateway:`
+        # configures that one pod.
+        monolith:
+          enabled: true
+
+        masterKey:
+          secretName: litellm-master-key
+          secretKey: master-key
+
+        # The CNPG Cluster below; `litellm-pg-app` is the Secret CNPG makes for
+        # the application user.
+        database:
+          writer:
+            host: litellm-pg-rw
+            dbname: litellm
+            passwordSecret:
+              name: litellm-pg-app
+              usernameKey: username
+              passwordKey: password
+
+        # The chart can run the migration as a PreSync hook, but PreSync runs
+        # before anything else in this Application exists, including the
+        # database, so a first install would wait for a Secret that cannot
+        # appear. Instead it is a Sync hook between two waves: the database and
+        # the Secrets (wave -2), then the migration (wave -1), then the rest.
+        # It runs on every sync; with nothing to migrate it exits at once.
+        migrationJob:
+          hooks:
+            helm:
+              enabled: false
+            argocd:
+              enabled: false
+          jobAnnotations:
+            argocd.argoproj.io/hook: Sync
+            argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+            argocd.argoproj.io/sync-wave: "-1"
+          # A new CNPG Cluster takes a minute or two to accept connections.
+          # Waiting here keeps the migration from using up its retries on that.
+          extraInitContainers:
+            - name: wait-for-postgres
+              image: ghcr.io/cloudnative-pg/postgresql:17
+              command:
+                - sh
+                - -c
+                - until pg_isready -h litellm-pg-rw -p 5432 -q; do sleep 2; done
+          resources:
+            requests:
+              cpu: 50m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+
+        gateway:
+          # One replica and no autoscaler: Redis, which several replicas would
+          # need to share rate limits and spend, is not installed.
+          replicaCount: 1
+          hpa:
+            enabled: false
+
+          # The chart's defaults (1 CPU, 4Gi) are sized for hundreds of requests
+          # a second. An idle proxy measured 965Mi right after start; the
+          # Prisma query engine's memory only grows from there, hence the room
+          # up to the limit.
+          resources:
+            requests:
+              cpu: 100m
+              memory: 1Gi
+            limits:
+              memory: 2Gi
+
+          # The proxy takes a while to import and to connect to the database.
+          startupProbe:
+            httpGet:
+              path: /health/readiness
+              port: http
+            periodSeconds: 5
+            failureThreshold: 60
+
+          deploymentAnnotations:
+            reloader.stakater.com/auto: "true"
+
+          envSecrets:
+            - litellm-env
+          extraEnv:
+            # Admin UI sign-in through Zitadel (terraform/zitadel.tf). Only the
+            # user granted a role in Zitadel's LiteLLM project can sign in, and
+            # PROXY_ADMIN_ID (from litellm-env) makes that user the admin.
+            # LiteLLM identifies users by GENERIC_USER_ID_ATTRIBUTE; `sub` is
+            # Zitadel's user id and never changes.
+            - name: PROXY_BASE_URL
+              value: https://litellm.kirillorlov.pro
+            - name: GENERIC_AUTHORIZATION_ENDPOINT
+              value: https://auth.kirillorlov.pro/oauth/v2/authorize
+            - name: GENERIC_TOKEN_ENDPOINT
+              value: https://auth.kirillorlov.pro/oauth/v2/token
+            - name: GENERIC_USERINFO_ENDPOINT
+              value: https://auth.kirillorlov.pro/oidc/v1/userinfo
+            - name: GENERIC_SCOPE
+              value: openid profile email
+            - name: GENERIC_USER_ID_ATTRIBUTE
+              value: sub
+            - name: GENERIC_USER_EMAIL_ATTRIBUTE
+              value: email
+            - name: GENERIC_USER_DISPLAY_NAME_ATTRIBUTE
+              value: name
+
+          # Prometheus metrics from a sidecar on its own port. /metrics on the
+          # main port needs a LiteLLM key; the sidecar's does not, which is fine
+          # for a port that is only reachable inside the cluster. The sidecar
+          # measured 270Mi idle.
+          metricsServer:
+            enabled: true
+            resources:
+              requests:
+                cpu: 10m
+                memory: 256Mi
+              limits:
+                memory: 512Mi
+          serviceMonitor:
+            enabled: true
+            interval: 60s
+
+          config:
+            proxy_config:
+              # Models live here, in git, and not in the database
+              # (store_model_in_db stays off), so the UI cannot change them.
+              model_list:
+                # Every OpenAI model under its own name, e.g.
+                # `openai/gpt-5.4-nano`. This also covers LiteLLM's `-latest`
+                # names, such as `openai/gpt-mini-latest`, which LiteLLM points
+                # at the newest model of a family.
+                - model_name: openai/*
+                  litellm_params:
+                    model: openai/*
+                    api_key: os.environ/OPENAI_API_KEY
+              litellm_settings:
+                callbacks:
+                  - prometheus
+              general_settings:
+                store_model_in_db: false
+
+        extraResources:
+          # Every manifest here goes through Helm's `tpl`, so a literal
+          # "{{" would be evaluated by Helm.
+          - apiVersion: postgresql.cnpg.io/v1
+            kind: Cluster
+            metadata:
+              name: litellm-pg
+              annotations:
+                argocd.argoproj.io/sync-wave: "-2"
+            spec:
+              instances: 2
+              imageName: ghcr.io/cloudnative-pg/postgresql:17
+              storage:
+                size: 5Gi
+                storageClass: ceph-block
+              monitoring:
+                enablePodMonitor: true
+              postgresql:
+                parameters:
+                  max_slot_wal_keep_size: "2GB"
+              bootstrap:
+                initdb:
+                  database: litellm
+                  owner: litellm
+
+          # OpenBao secret/litellm and secret/zitadel/litellm-credentials are
+          # written by tofu (terraform/zitadel.tf). The OpenAI key is the one
+          # trackhound, crier and hugin already share.
+          - apiVersion: external-secrets.io/v1
+            kind: ExternalSecret
+            metadata:
+              name: litellm-master-key
+              annotations:
+                argocd.argoproj.io/sync-wave: "-2"
+            spec:
+              secretStoreRef:
+                name: openbao-store
+                kind: ClusterSecretStore
+              refreshInterval: 1h
+              target:
+                name: litellm-master-key
+                creationPolicy: Owner
+                deletionPolicy: Retain
+              data:
+                - secretKey: master-key
+                  remoteRef:
+                    key: litellm
+                    property: master_key
+
+          - apiVersion: external-secrets.io/v1
+            kind: ExternalSecret
+            metadata:
+              name: litellm-env
+              annotations:
+                argocd.argoproj.io/sync-wave: "-2"
+            spec:
+              secretStoreRef:
+                name: openbao-store
+                kind: ClusterSecretStore
+              refreshInterval: 1h
+              target:
+                name: litellm-env
+                creationPolicy: Owner
+                deletionPolicy: Retain
+              data:
+                # Encrypts what LiteLLM stores in its database. Changing it
+                # makes those values unreadable.
+                - secretKey: LITELLM_SALT_KEY
+                  remoteRef:
+                    key: litellm
+                    property: salt_key
+                - secretKey: PROXY_ADMIN_ID
+                  remoteRef:
+                    key: litellm
+                    property: admin_user_id
+                - secretKey: GENERIC_CLIENT_ID
+                  remoteRef:
+                    key: zitadel/litellm-credentials
+                    property: client_id
+                - secretKey: GENERIC_CLIENT_SECRET
+                  remoteRef:
+                    key: zitadel/litellm-credentials
+                    property: client_secret
+                - secretKey: OPENAI_API_KEY
+                  remoteRef:
+                    key: trackhound
+                    property: openai_api_key
+
+          # Internal only: no kirillorlov.pro/expose label, so there is no twin
+          # on the public edge. The chart's own Ingress is written for the AWS
+          # and nginx controllers, so this one replaces it.
+          - apiVersion: networking.k8s.io/v1
+            kind: Ingress
+            metadata:
+              name: litellm
+              annotations:
+                cert-manager.io/cluster-issuer: acme-issuer
+                hugin.dev/enabled: "true"
+                hugin.dev/href: "https://litellm.kirillorlov.pro/ui"
+                hugin.dev/group: Infra
+                hugin.dev/name: LiteLLM
+                hugin.dev/icon: mdi-router-network
+                hugin.dev/description: "LLM gateway: keys, usage and model routing"
+                hugin.dev/pod-selector: "app.kubernetes.io/name=litellm,app.kubernetes.io/component=proxy"
+            spec:
+              rules:
+                - host: litellm.kirillorlov.pro
+                  http:
+                    paths:
+                      - path: /
+                        pathType: Prefix
+                        backend:
+                          service:
+                            name: litellm
+                            port:
+                              name: http
+              tls:
+                - hosts:
+                    - litellm.kirillorlov.pro
+                  secretName: litellm-tls
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: litellm
+  syncPolicy:
+    automated:
+      prune: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
