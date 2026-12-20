@@ -5,8 +5,9 @@
 # The route has no account id on purpose: /accounts/<id>/banksync syncs that
 # one account only.
 #
-# A failed run fails the Job, which raises KubeJobFailed. The Job is removed
-# after two days so one bad morning does not keep the alert firing.
+# If any one bank fails (an expired consent, for example), the API answers 500
+# and the Job fails, which raises KubeJobFailed. The Job is removed after two
+# days so one bad morning does not keep the alert firing.
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -22,8 +23,8 @@ spec:
   jobTemplate:
     spec:
       backoffLimit: 0
-      # Three attempts of up to 10 minutes each, plus the waits between them.
-      activeDeadlineSeconds: 2700
+      # Two attempts of up to 10 minutes each, plus the wait between them.
+      activeDeadlineSeconds: 2100
       ttlSecondsAfterFinished: 172800
       template:
         spec:
@@ -40,9 +41,10 @@ spec:
               image: curlimages/curl:8.24.0
               imagePullPolicy: IfNotPresent
               # $(VAR) is filled in by the kubelet, so no shell is needed.
-              # The retries cover actualbudget-api being restarted by its
+              # The one retry covers actualbudget-api being restarted by its
               # liveness probe (see deployment.yaml), which takes about ten
-              # minutes from the first failed probe.
+              # minutes from the first failed probe. Only one, because each
+              # attempt asks every bank again and the providers limit calls.
               command:
                 - curl
                 - --silent
@@ -51,9 +53,9 @@ spec:
                 - --max-time
                 - "600"
                 - --retry
-                - "2"
+                - "1"
                 - --retry-delay
-                - "300"
+                - "600"
                 - --retry-connrefused
                 - --request
                 - POST
