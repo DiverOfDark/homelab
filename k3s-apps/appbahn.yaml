@@ -5,8 +5,8 @@
 # - the chart deploy/charts/appbahn, with deploy/homelab/values.yaml: the
 #   controller and the curated templates;
 # - the manifests of deploy/homelab/: the GitImage that builds the
-#   controller's image from master (taking the binary CI left in Attic, never
-#   compiling), its secrets and its build's egress to Attic.
+#   controller's image from each commit of master (deploy/homelab/Dockerfile,
+#   a plain Rust and pnpm build, no Nix) and its deploy key.
 #
 # The repository credentials are k3s-apps/appbahn-site.yaml's (one read-only
 # deploy key, OpenBao secret/appbahn-site).
