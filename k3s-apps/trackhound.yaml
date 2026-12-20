@@ -26,6 +26,11 @@ spec:
         # rolls the Deployment on each new build.
         podAnnotations:
           gitimage.dev/image.trackhound: trackhound
+          # Restart when the Secret changes (a new or rotated key): the pod
+          # reads it into its environment only at start. The chart has no value
+          # for annotations on the Deployment itself; Reloader also reads them
+          # from the pod template.
+          reloader.stakater.com/auto: "true"
 
         persistence:
           enabled: true
@@ -40,8 +45,13 @@ spec:
           gmailScanIntervalSeconds: 1800
           track17SyncIntervalSeconds: 3600
           gmailQuery: "newer_than:14d (shipment OR tracking OR package OR parcel OR delivery OR amazon OR dhl OR dpd OR ups OR fedex OR gls)"
-          openaiModel: gpt-5.4-nano
-          openaiUrl: https://api.openai.com/v1/chat/completions
+          # Through the LiteLLM gateway (k3s-apps/litellm.yaml), which records
+          # usage under trackhound's own key and forwards to OpenAI. No model
+          # here, only what trackhound needs: the gateway decides which model
+          # `cheapest-openai` is (gpt-6-luna when this was written), so a new
+          # model needs no change in this file.
+          openaiModel: cheapest-openai
+          openaiUrl: http://litellm.litellm.svc.cluster.local:4000/v1/chat/completions
           gmailImapHost: imap.gmail.com
           gmailImapPort: 993
           gmailImapUsername: diverofdark@gmail.com
@@ -74,10 +84,14 @@ spec:
                 creationPolicy: Owner
                 deletionPolicy: Retain
               data:
+                # Not an OpenAI key any more: trackhound's key for the LiteLLM
+                # gateway, made by tofu (terraform/litellm.tf). The OpenAI key
+                # itself stays in OpenBao under trackhound/openai_api_key, where
+                # LiteLLM, crier, hugin and voice-assistant read it.
                 - secretKey: OPENAI_API_KEY
                   remoteRef:
-                    key: trackhound
-                    property: openai_api_key
+                    key: litellm/trackhound-key
+                    property: key
                 - secretKey: GMAIL_IMAP_PASSWORD
                   remoteRef:
                     key: trackhound

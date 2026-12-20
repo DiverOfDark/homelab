@@ -166,6 +166,15 @@ spec:
                   litellm_params:
                     model: openai/*
                     api_key: os.environ/OPENAI_API_KEY
+                # Names for apps to ask for, so that an app's config says what
+                # it needs and not which model that is today. Moving one to a
+                # new model family, or to another provider, is a change here
+                # only. A key must list the name to use it
+                # (terraform/litellm.tf).
+                - model_name: cheapest-openai
+                  litellm_params:
+                    model: openai/gpt-luna-latest
+                    api_key: os.environ/OPENAI_API_KEY
               litellm_settings:
                 callbacks:
                   - prometheus
