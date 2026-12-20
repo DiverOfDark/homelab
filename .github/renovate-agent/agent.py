@@ -18,6 +18,9 @@ Environment:
     GITHUB_REPOSITORY          owner/repo (required)
     GH_TOKEN                   token for gh: read PRs, comment, label, merge, push a revert
     CLAUDE_CODE_OAUTH_TOKEN    Claude credential
+    LITELLM_URL, LITELLM_KEY   the LiteLLM gateway and the agent's key for it (from the job
+                               pod); with both set and the gateway answering, Claude's
+                               requests go through it
     ONLY_PR                    handle just this PR number
     FORCE=true                 re-triage PRs that already have a verdict
     DRY_RUN=true               print the comments and the merge plan, change nothing
@@ -34,6 +37,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -279,11 +283,29 @@ def fetch_pr(pr: dict) -> None:
 # --- running the model -------------------------------------------------------------------
 
 
+def gateway_env() -> dict:
+    """What sends Claude's requests through the LiteLLM gateway (k3s-apps/litellm.yaml), or
+    nothing. The gateway forwards the subscription token to Anthropic and records the usage
+    under the agent's key, which goes in a header of its own. A night's triage must not
+    depend on the gateway: if it does not answer, Claude talks to Anthropic directly."""
+    url, key = os.environ.get("LITELLM_URL", "").rstrip("/"), os.environ.get("LITELLM_KEY", "")
+    if not (url and key):
+        return {}
+    try:
+        with urllib.request.urlopen(f"{url}/health/liveliness", timeout=10):
+            pass
+    except OSError as error:
+        print(f"::warning::the LiteLLM gateway at {url} does not answer ({error}): going to Anthropic directly", flush=True)
+        return {}
+    return {"ANTHROPIC_BASE_URL": url, "ANTHROPIC_CUSTOM_HEADERS": f"x-litellm-api-key: Bearer {key}"}
+
+
 def model_env() -> dict:
-    """The environment without credentials, except the one Claude itself needs. TF_VAR_*
+    """The environment without credentials, except the ones Claude itself needs. TF_VAR_*
     are the secrets the dev shell's hook loads from OpenBao when it can."""
     secret = re.compile(r"TOKEN|SECRET|PASSWORD|KEY|^TF_VAR_", re.IGNORECASE)
-    return {k: v for k, v in os.environ.items() if k == "CLAUDE_CODE_OAUTH_TOKEN" or not secret.search(k)}
+    env = {k: v for k, v in os.environ.items() if k == "CLAUDE_CODE_OAUTH_TOKEN" or not secret.search(k)}
+    return env | gateway_env()
 
 
 def one_line(text: str, limit: int = 300) -> str:
@@ -333,10 +355,12 @@ def run_claude(prs: list[dict]) -> list[dict]:
         "--strict-mcp-config",
         "--no-session-persistence",
     ]  # fmt: skip
-    print(f"claude: triaging {', '.join('#' + str(pr['number']) for pr in prs)}", flush=True)
+    env = model_env()
+    route = f"through the gateway at {env['ANTHROPIC_BASE_URL']}" if "ANTHROPIC_BASE_URL" in env else "directly"
+    print(f"claude: triaging {', '.join('#' + str(pr['number']) for pr in prs)} ({route})", flush=True)
     # The prompt goes in on stdin: after the variadic --allowedTools it would otherwise be
     # read as one more tool name. stderr goes straight to the job log.
-    claude = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=model_env())
+    claude = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env)
     claude.stdin.write(prompt)
     claude.stdin.close()
     result = {}
