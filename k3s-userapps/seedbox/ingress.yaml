@@ -11,6 +11,7 @@ metadata:
     hugin.dev/pod-selector: "app.kubernetes.io/pod=caddy"
     hugin.dev/widget.type: rutorrent
     hugin.dev/widget.url: http://caddy.seedbox.svc.cluster.local/rutorrent/
+    hugin.dev/widget.hint: "ruTorrent httprpc plugin: POST plugins/httprpc/action.php with the form body mode=list answers {t: {<hash>: [34 strings]}}. Positions counted from 1, as Lua indexes the array: 4 = state (1 means started, 0 stopped), 6 = size in bytes, 9 = bytes done, 12 = upload rate in bytes/s, 13 = download rate in bytes/s, 30 = error message (empty when fine, otherwise for example a tracker error). Position 14 is the chunk size, not a rate, and position 31 is the comment of the torrent, not an error. Show the number of torrents, how many are downloading (started and bytes done below size), the combined upload and download rate, and how many started torrents carry an error message. A started torrent with an error message = warn; a message on a stopped torrent is not a problem. No status when everything is fine. Never show torrent names, hashes, comments or tracker addresses."
   name: seedbox
   namespace: seedbox
 spec:
