@@ -11,10 +11,11 @@ provider "litellm" {
 }
 
 locals {
-  # App name -> the models its key may call. The name is the key's alias in
-  # LiteLLM's UI and metrics, and the OpenBao path below.
+  # App name -> the models its key may call, by the names in the model_list
+  # of k3s-apps/litellm.yaml. The app name is the key's alias in LiteLLM's UI
+  # and metrics, and the OpenBao path below.
   litellm_app_keys = {
-    trackhound = ["openai/*"]
+    trackhound = ["cheapest-openai"]
   }
 }
 
@@ -43,8 +44,8 @@ resource "vault_kv_secret_v2" "litellm_app_key" {
   mount = "secret"
   name  = "litellm/${each.key}-key"
 
-  # Not litellm_key's own `key` attribute: the provider reads it back as null
-  # (LiteLLM only stores a hash of the key).
+  # Not litellm_key's own `key` attribute: it is write-only, so it is never in
+  # state and reads back as null.
   data_json = jsonencode({
     key = "sk-${random_password.litellm_app_key[each.key].result}"
   })
