@@ -69,6 +69,14 @@ spec:
                       operator.prometheus.io/name: prometheus-kube-prometheus-prometheus
                   action:
                     type: skip
+                # Trivy's vulnerability DB (trivy-system/trivy-server): downloaded
+                # again on its own and replaced every day, so each backup run
+                # uploaded ~2 GB of new data to every storage location.
+                - conditions:
+                    pvcLabels:
+                      app.kubernetes.io/name: trivy-server
+                  action:
+                    type: skip
                 - conditions:
                     # nfs could be empty which matches any nfs volume source
                     nfs: {}
