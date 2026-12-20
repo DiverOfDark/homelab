@@ -1,0 +1,88 @@
+# Daily bank sync: asks actualbudget-api to pull new transactions for every
+# linked account in the budget. Actual only syncs banks when a client asks, so
+# without this the balances are as old as the last time the app was opened.
+#
+# The route has no account id on purpose: /accounts/<id>/banksync syncs that
+# one account only.
+#
+# If any one bank fails (an expired consent, for example), the API answers 500
+# and the Job fails, which raises KubeJobFailed. The Job is removed after two
+# days so one bad morning does not keep the alert firing.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: actualbudget-banksync
+  namespace: actualbudget
+spec:
+  schedule: "40 5 * * *"
+  timeZone: Europe/Berlin
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  startingDeadlineSeconds: 3600
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      # Two attempts of up to 10 minutes each, plus the wait between them.
+      activeDeadlineSeconds: 2100
+      ttlSecondsAfterFinished: 172800
+      template:
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: banksync
+              image: curlimages/curl:8.24.0
+              imagePullPolicy: IfNotPresent
+              # $(VAR) is filled in by the kubelet, so no shell is needed.
+              # The one retry covers actualbudget-api being restarted by its
+              # liveness probe (see deployment.yaml), which takes about ten
+              # minutes from the first failed probe. Only one, because each
+              # attempt asks every bank again and the providers limit calls.
+              command:
+                - curl
+                - --silent
+                - --show-error
+                - --fail-with-body
+                - --max-time
+                - "600"
+                - --retry
+                - "1"
+                - --retry-delay
+                - "600"
+                - --retry-connrefused
+                - --request
+                - POST
+                - --header
+                - "accept: application/json"
+                - --header
+                - "x-api-key: $(API_KEY)"
+                - "http://actualbudget-api.actualbudget.svc.cluster.local/v1/budgets/$(BUDGET_SYNC_ID)/accounts/banksync"
+              env:
+                - name: API_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: actualbudget
+                      key: apikey
+                - name: BUDGET_SYNC_ID
+                  valueFrom:
+                    secretKeyRef:
+                      name: actualbudget
+                      key: syncid
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 16Mi
+                limits:
+                  memory: 64Mi
