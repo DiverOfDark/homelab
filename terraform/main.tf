@@ -29,6 +29,12 @@ terraform {
       source  = "registry.terraform.io/hashicorp/random"
       version = "~> 3.6"
     }
+    # The provider version is the LiteLLM version: keep it equal to the chart
+    # in k3s-apps/litellm.yaml (Renovate group "litellm").
+    litellm = {
+      source  = "BerriAI/litellm"
+      version = "1.114.2"
+    }
     # Hetzner Object Storage has no API of its own for buckets: they are made
     # through its S3 API, for which Hetzner's docs use this provider.
     minio = {

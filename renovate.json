@@ -40,11 +40,12 @@
       ]
     },
     {
-      "description": "LiteLLM: the chart version is the LiteLLM version (k3s-apps/litellm.yaml), and the image is pinned next to it by digest; bump both in one PR.",
+      "description": "LiteLLM: the chart version is the LiteLLM version (k3s-apps/litellm.yaml), the image is pinned next to it by digest, and the tofu provider (terraform/main.tf) is released with the same version number; bump all three in one PR.",
       "groupName": "litellm",
       "matchPackageNames": [
         "ghcr.io/berriai/litellm",
-        "ghcr.io/berriai/litellm/chart/litellm"
+        "ghcr.io/berriai/litellm/chart/litellm",
+        "BerriAI/litellm"
       ]
     },
     {

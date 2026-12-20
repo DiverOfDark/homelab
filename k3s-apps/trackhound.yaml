@@ -40,8 +40,11 @@ spec:
           gmailScanIntervalSeconds: 1800
           track17SyncIntervalSeconds: 3600
           gmailQuery: "newer_than:14d (shipment OR tracking OR package OR parcel OR delivery OR amazon OR dhl OR dpd OR ups OR fedex OR gls)"
-          openaiModel: gpt-5.4-nano
-          openaiUrl: https://api.openai.com/v1/chat/completions
+          # Through the LiteLLM gateway (k3s-apps/litellm.yaml), which records
+          # usage under trackhound's own key and forwards to OpenAI. Models
+          # there are named `openai/<model>`.
+          openaiModel: openai/gpt-5.4-nano
+          openaiUrl: http://litellm.litellm.svc.cluster.local:4000/v1/chat/completions
           gmailImapHost: imap.gmail.com
           gmailImapPort: 993
           gmailImapUsername: diverofdark@gmail.com
@@ -64,6 +67,10 @@ spec:
             kind: ExternalSecret
             metadata:
               name: trackhound
+              annotations:
+                # Before the Deployment, so that a change of key is in the
+                # Secret by the time the pod that needs it starts.
+                argocd.argoproj.io/sync-wave: "-1"
             spec:
               secretStoreRef:
                 name: openbao-store
@@ -74,10 +81,14 @@ spec:
                 creationPolicy: Owner
                 deletionPolicy: Retain
               data:
+                # Not an OpenAI key any more: trackhound's key for the LiteLLM
+                # gateway, made by tofu (terraform/litellm.tf). The OpenAI key
+                # itself stays in OpenBao under trackhound/openai_api_key, where
+                # LiteLLM, crier, hugin and voice-assistant read it.
                 - secretKey: OPENAI_API_KEY
                   remoteRef:
-                    key: trackhound
-                    property: openai_api_key
+                    key: litellm/trackhound-key
+                    property: key
                 - secretKey: GMAIL_IMAP_PASSWORD
                   remoteRef:
                     key: trackhound
