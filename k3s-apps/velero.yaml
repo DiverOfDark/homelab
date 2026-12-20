@@ -77,6 +77,18 @@ spec:
                       app.kubernetes.io/name: trivy-server
                   action:
                     type: skip
+                # VictoriaLogs data (victorialogs/server-0 and server-1): two
+                # replicas that each receive every log line, so one covers the
+                # loss of the other's node or volume. Copying the live files
+                # is not how VictoriaLogs is backed up either (partition
+                # snapshots are); the copy hit a vanished partition directory
+                # once and ran into the 4h timeout. ~33 GiB + ~4.4 GiB/day per
+                # storage location. Logs are lost if the whole cluster is.
+                - conditions:
+                    pvcLabels:
+                      app.kubernetes.io/name: victoria-logs-single
+                  action:
+                    type: skip
                 - conditions:
                     # nfs could be empty which matches any nfs volume source
                     nfs: {}
