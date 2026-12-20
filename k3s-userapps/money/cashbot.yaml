@@ -1,0 +1,416 @@
+# Telegram bot that records cash spending in Actual Budget.
+#
+# Send it a private message such as "14 eur lunch" and it adds a 14.00 EUR
+# expense with the note "lunch" to the cash account, then answers with what it
+# stored and the account balance.
+#
+#   14 lunch            expense (EUR is assumed; "eur", "euro", "евро", "€" are accepted)
+#   lunch 14            the same, note first
+#   +100 gift           income
+#   14 lunch #eating    pick the category: start of its name, "_" for a space
+#   /undo               remove the last entry this bot added
+#
+# Category: without a "#" hint the bot reuses the category of the most similar
+# earlier note in the same account (same direction, most shared words, newest
+# first). A note it has not seen before is stored without a category; set one in
+# Actual once and the bot reuses it from then on.
+#
+# Only the Telegram user in TELEGRAM_ALLOWED_USERS is answered, and only in a
+# private chat. The bot token is the one Alertmanager sends with
+# (OpenBao secret/alertmanager): Telegram allows one reader per token, so no
+# other program may poll that bot.
+#
+# It writes through POST .../transactions, not .../transactions/import. Import
+# treats an entry with the same amount within seven days as a duplicate and
+# merges the two, which loses the second coffee of the week.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: actualbudget-cashbot
+  namespace: actualbudget
+spec:
+  secretStoreRef:
+    name: openbao-store
+    kind: ClusterSecretStore
+  refreshInterval: "1h"
+  target:
+    name: actualbudget-cashbot
+    creationPolicy: Owner
+  data:
+    - secretKey: TELEGRAM_BOT_TOKEN
+      remoteRef:
+        key: alertmanager
+        property: telegram_bot_token
+    # Numeric Telegram user id; several are separated by commas.
+    - secretKey: TELEGRAM_ALLOWED_USERS
+      remoteRef:
+        key: actualbudget
+        property: telegram_user_id
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: actualbudget-cashbot
+  namespace: actualbudget
+data:
+  bot.py: |
+    import datetime, decimal, json, os, pathlib, re, sys, time, urllib.error, urllib.parse, urllib.request
+
+    TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+    ALLOWED = {int(x) for x in re.findall(r"\d+", os.environ.get("TELEGRAM_ALLOWED_USERS", ""))}
+    BUDGET = "%s/v1/budgets/%s" % (os.environ.get("ACTUAL_API_URL", "").rstrip("/"), os.environ.get("BUDGET_SYNC_ID", ""))
+    API_KEY = os.environ.get("ACTUAL_API_KEY", "")
+    ACCOUNT = os.environ.get("ACTUAL_ACCOUNT_ID", "")
+    HEARTBEAT = pathlib.Path(os.environ.get("HEARTBEAT_FILE", "/tmp/alive"))
+    # How far back earlier notes are read to pick a category.
+    HISTORY_DAYS = 400
+
+    EUR = r"(?:€|euros?|eur|евро)"
+    OTHER_CURRENCY = r"(?:\$|usd|£|gbp|₽|rub|руб\w*|chf|pln|zł|czk|uah|грн)"
+    NUMBER = r"([+-]?)\s*(\d+(?:[.,]\d{1,2})?)"
+    AMOUNT_FIRST = re.compile(r"^%s\s*(%s|%s)?(?:\s+(.*))?$" % (NUMBER, EUR, OTHER_CURRENCY), re.I | re.S)
+    NOTE_FIRST = re.compile(r"^(.*\S)\s+%s\s*(%s|%s)?$" % (NUMBER, EUR, OTHER_CURRENCY), re.I | re.S)
+    HINT = re.compile(r"(?:^|\s)#(\S+)")
+    # Currency words that an older tracker left inside notes.
+    NOISE = {"eur", "euro", "euros", "евро"}
+
+    USAGE = (
+        "Send an amount and a note:\n"
+        "14 lunch — expense in EUR\n"
+        "+100 gift — income\n"
+        "14 lunch #eating — pick the category\n"
+        "/undo — remove the last entry"
+    )
+
+
+    class UserError(Exception):
+        """A message the sender can fix; the text is the reply."""
+
+
+    def log(*parts):
+        print(datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), *parts, flush=True)
+
+
+    def http(method, url, body=None, headers=None, timeout=60):
+        data = json.dumps(body).encode() if body is not None else None
+        headers = dict(headers or {})
+        if data is not None:
+            headers["Content-Type"] = "application/json"
+        req = urllib.request.Request(url, data=data, method=method, headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                raw, status = r.read().decode(), r.status
+        except urllib.error.HTTPError as e:
+            raw, status = e.read().decode(errors="replace"), e.code
+        try:
+            return status, json.loads(raw) if raw.strip() else None
+        except ValueError:
+            return status, raw
+
+
+    def actual(method, path, body=None):
+        # actualbudget-api opens the budget again for every request and answers
+        # 500 when two callers overlap; one more try a moment later gets through.
+        for attempt in (1, 2):
+            status, data = http(method, BUDGET + path, body, {"x-api-key": API_KEY, "accept": "application/json"})
+            if status < 500 or attempt == 2:
+                break
+            time.sleep(3)
+        if status >= 400:
+            raise RuntimeError("Actual answered %s for %s %s: %s" % (status, method, path.split("?")[0], str(data)[:300]))
+        return data
+
+
+    def telegram(method, http_timeout=60, **params):
+        # The URL holds the bot token: it must never reach a log line.
+        try:
+            status, data = http("POST", "https://api.telegram.org/bot%s/%s" % (TOKEN, method), params, timeout=http_timeout)
+        except OSError as e:
+            raise RuntimeError("Telegram %s: %s" % (method, type(e).__name__)) from None
+        if status != 200 or not isinstance(data, dict) or not data.get("ok"):
+            description = data.get("description") if isinstance(data, dict) else str(data)[:200]
+            raise RuntimeError("Telegram %s answered %s: %s" % (method, status, description))
+        return data["result"]
+
+
+    def berlin_date(timestamp):
+        # Europe/Berlin without tzdata, which the alpine image does not have:
+        # summer time runs from the last Sunday of March to the last Sunday of
+        # October and switches at 01:00 UTC.
+        utc = datetime.datetime.fromtimestamp(timestamp, datetime.timezone.utc)
+
+        def last_sunday(month):
+            day = datetime.datetime(utc.year, month, 31, 1, tzinfo=datetime.timezone.utc)
+            return day - datetime.timedelta(days=(day.weekday() + 1) % 7)
+
+        summer = last_sunday(3) <= utc < last_sunday(10)
+        return (utc + datetime.timedelta(hours=2 if summer else 1)).date().isoformat()
+
+
+    def parse(text):
+        """Return (cents, note, category hint or None); cents are negative for an expense."""
+        text = " ".join(text.split())
+        m = AMOUNT_FIRST.match(text)
+        if m:
+            sign, number, currency, note = m.groups()
+        else:
+            m = NOTE_FIRST.match(text)
+            if not m:
+                raise UserError(USAGE)
+            note, sign, number, currency = m.groups()
+        if currency and not re.fullmatch(EUR, currency, re.I):
+            raise UserError("Not recorded: the cash account is in EUR, write the amount in euros.")
+        cents = int((decimal.Decimal(number.replace(",", ".")) * 100).to_integral_value())
+        if cents == 0:
+            raise UserError("Not recorded: the amount is zero.")
+        note = note or ""
+        hint = HINT.search(note)
+        if hint:
+            note = " ".join((note[:hint.start()] + " " + note[hint.end():]).split())
+        return (cents if sign == "+" else -cents), note, (hint.group(1) if hint else None)
+
+
+    def category_from_hint(hint, categories):
+        """The one category whose name is, starts with, or contains the hint."""
+        want = hint.replace("_", " ").lower()
+        names = {c["name"].lower(): c for c in categories}
+        for candidates in (
+            [c for n, c in names.items() if n == want],
+            [c for n, c in names.items() if n.startswith(want)],
+            [c for n, c in names.items() if want in n],
+        ):
+            if len(candidates) == 1:
+                return candidates[0]
+            if candidates:
+                raise UserError("Not recorded: #%s fits several categories: %s." % (hint, ", ".join(sorted(c["name"] for c in candidates))))
+        raise UserError("Not recorded: no category is like #%s." % hint)
+
+
+    def words(text):
+        return {w for w in re.findall(r"\w+", (text or "").lower()) if len(w) > 2 and not w.isdigit() and w not in NOISE}
+
+
+    def category_from_history(note, income, history):
+        """Category id of the most similar earlier entry in the same direction, or None."""
+        want = words(note)
+        best = None
+        for t in history:
+            if not t.get("category") or t.get("transfer_id") or (t["amount"] > 0) != income:
+                continue
+            rank = (len(want & words(t.get("notes"))), t.get("date") or "")
+            if rank[0] and (best is None or rank > best[0]):
+                best = (rank, t["category"])
+        return best[1] if best else None
+
+
+    def money(cents):
+        return "%s%d.%02d €" % ("−" if cents < 0 else "+", abs(cents) // 100, abs(cents) % 100)
+
+
+    def balance_line():
+        try:
+            cents = actual("GET", "/accounts/%s/balance" % ACCOUNT)["data"]
+            return "\nCash: %s%d.%02d €" % ("−" if cents < 0 else "", abs(cents) // 100, abs(cents) % 100)
+        except Exception as e:
+            log("balance lookup failed:", e)
+            return ""
+
+
+    # Last entry added per chat, for /undo. Lost on restart, which only means
+    # that /undo then answers "nothing to remove".
+    last_added = {}
+
+
+    def record(chat_id, message_id, timestamp, text):
+        cents, note, hint = parse(text)
+        date = berlin_date(timestamp)
+        categories = [c for c in actual("GET", "/categories")["data"] if not c.get("hidden")]
+        since = (datetime.date.fromisoformat(date) - datetime.timedelta(days=HISTORY_DAYS)).isoformat()
+        history = actual("GET", "/accounts/%s/transactions?since_date=%s" % (ACCOUNT, since))["data"]
+        if hint:
+            category = category_from_hint(hint, categories)["id"]
+        else:
+            category = category_from_history(note, cents > 0, history)
+        # imported_id only marks the entry so it can be read back below; this
+        # route does not use it to find duplicates.
+        marker = "cashbot-%s-%s" % (chat_id, message_id)
+        if any(t.get("imported_id") == marker for t in history):
+            raise UserError("Already recorded.")
+        transaction = {"account": ACCOUNT, "date": date, "amount": cents, "notes": note, "cleared": True, "imported_id": marker}
+        if category:
+            transaction["category"] = category
+        actual("POST", "/accounts/%s/transactions" % ACCOUNT, {"transaction": transaction})
+        # Read it back: the reply shows what Actual stored, after its own rules.
+        stored = [t for t in actual("GET", "/accounts/%s/transactions?since_date=%s" % (ACCOUNT, date))["data"] if t.get("imported_id") == marker]
+        if not stored:
+            raise RuntimeError("Actual accepted the entry but it is not in the account")
+        stored = stored[0]
+        last_added[chat_id] = stored
+        name = {c["id"]: c["name"] for c in categories}.get(stored.get("category"))
+        lines = ["%s · %s" % (money(stored["amount"]), stored.get("notes") or "no note")]
+        lines.append(name or "No category — add #name, or set it in Actual once")
+        return "\n".join(lines) + balance_line()
+
+
+    def undo(chat_id):
+        stored = last_added.pop(chat_id, None)
+        if not stored:
+            return "Nothing to remove: I only remember the last entry since my last restart."
+        try:
+            actual("DELETE", "/transactions/%s" % stored["id"])
+        except Exception:
+            last_added[chat_id] = stored
+            raise
+        return "Removed: %s · %s" % (money(stored["amount"]), stored.get("notes") or "no note") + balance_line()
+
+
+    def answer(message):
+        """Reply text for one Telegram message, or None to stay silent."""
+        chat, sender = message.get("chat") or {}, message.get("from") or {}
+        if chat.get("type") != "private" or sender.get("id") not in ALLOWED:
+            return None
+        text = (message.get("text") or "").strip()
+        try:
+            if not text:
+                return USAGE
+            command = text.split()[0].split("@")[0].lower()
+            if command == "/undo":
+                return undo(chat["id"])
+            if command.startswith("/"):
+                return USAGE
+            return record(chat["id"], message["message_id"], message["date"], text)
+        except UserError as e:
+            return str(e)
+        except Exception as e:
+            log("failed:", type(e).__name__, e)
+            return "Not recorded: %s" % str(e)[:300]
+
+
+    def main():
+        missing = [n for n in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_ALLOWED_USERS", "ACTUAL_API_URL", "ACTUAL_API_KEY", "BUDGET_SYNC_ID", "ACTUAL_ACCOUNT_ID") if not os.environ.get(n, "").strip()]
+        if missing or not ALLOWED:
+            sys.exit("missing configuration: %s" % ", ".join(missing or ["TELEGRAM_ALLOWED_USERS has no user id"]))
+        log("started as @%s" % telegram("getMe")["username"])
+        offset, wait = None, 0
+        while True:
+            HEARTBEAT.touch()
+            try:
+                poll = {"timeout": 50, "allowed_updates": ["message"]}
+                if offset:
+                    poll["offset"] = offset
+                updates = telegram("getUpdates", http_timeout=70, **poll)
+                wait = 0
+            except Exception as e:
+                # 409 means another program polls the same bot; it has to stop.
+                wait = min(60, wait + 10)
+                log("getUpdates failed, next try in %ss:" % wait, e)
+                time.sleep(wait)
+                continue
+            for update in updates:
+                offset = update["update_id"] + 1
+                message = update.get("message") or {}
+                reply = answer(message)
+                if reply is None:
+                    continue
+                log("answered message", message.get("message_id"))
+                params = {"chat_id": message["chat"]["id"], "text": reply, "reply_parameters": {"message_id": message["message_id"], "allow_sending_without_reply": True}}
+                if message.get("message_thread_id"):
+                    params["message_thread_id"] = message["message_thread_id"]
+                try:
+                    telegram("sendMessage", **params)
+                except Exception as e:
+                    log("reply failed:", e)
+
+
+    if __name__ == "__main__":
+        main()
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: actualbudget-cashbot
+  namespace: actualbudget
+  annotations:
+    # Restart when the script or the secret changes.
+    reloader.stakater.com/auto: "true"
+spec:
+  replicas: 1
+  revisionHistoryLimit: 1
+  # Two copies would take messages from each other.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/pod: actualbudget-cashbot
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/pod: actualbudget-cashbot
+        app.kubernetes.io/name: actualbudget
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+        - name: script
+          configMap:
+            name: actualbudget-cashbot
+        - name: tmp
+          emptyDir: {}
+      containers:
+        - name: cashbot
+          image: 'python:3.15-alpine'
+          imagePullPolicy: IfNotPresent
+          command: ["python3", "-I", "/script/bot.py"]
+          env:
+            - name: ACTUAL_API_URL
+              value: http://actualbudget-api.actualbudget.svc.cluster.local
+            # The "Pocket Cash" account.
+            - name: ACTUAL_ACCOUNT_ID
+              value: c77e7d78-ca1e-4e7e-9917-add7d81ea792
+            - name: ACTUAL_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: actualbudget
+                  key: apikey
+            - name: BUDGET_SYNC_ID
+              valueFrom:
+                secretKeyRef:
+                  name: actualbudget
+                  key: syncid
+          envFrom:
+            - secretRef:
+                name: actualbudget-cashbot
+          # The loop touches /tmp/alive before every poll, and a poll lasts at
+          # most 70 seconds plus a 60 second pause after an error.
+          livenessProbe:
+            exec:
+              command:
+                - /bin/sh
+                - -c
+                - 'test $(( $(date +%s) - $(stat -c %Y /tmp/alive) )) -lt 300'
+            initialDelaySeconds: 30
+            periodSeconds: 60
+            timeoutSeconds: 5
+            failureThreshold: 2
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: script
+              mountPath: /script
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
