@@ -48,7 +48,7 @@ spec:
         # home, not on the edge: the status page itself never needs it.
         generator:
           enabled: true
-          model: gpt-5-mini
+          model: gpt-5.4-mini
           reasoningEffort: medium
           apiKeySecret:
             name: hugin-ai
@@ -101,6 +101,25 @@ spec:
                   remoteRef:
                     key: mikrotik
                     property: hugin_password
+
+          # Pi-hole's web/API password for the Pi-hole widget.
+          - apiVersion: external-secrets.io/v1
+            kind: ExternalSecret
+            metadata:
+              name: pihole
+            spec:
+              secretStoreRef:
+                name: openbao-store
+                kind: ClusterSecretStore
+              refreshInterval: 1h
+              target:
+                name: pihole
+                creationPolicy: Owner
+              data:
+                - secretKey: password
+                  remoteRef:
+                    key: pihole
+                    property: password
 
           - apiVersion: gitimage.dev/v1alpha1
             kind: GitImage
@@ -168,7 +187,7 @@ spec:
           - namespace: prometheus
             names: [grafana-admin-credentials]
           - namespace: hugin
-            names: [mikrotik-readonly]
+            names: [mikrotik-readonly, pihole]
 
         config:
           title: Kirill Orlov HomeLab
@@ -244,6 +263,9 @@ spec:
                 params:
                   url: http://192.168.178.2
                   version: "6"
+                  hint: "Pi-hole v6 REST API. Log in with POST /api/auth and the JSON body {\"password\": <the password credential>}; the reply's session.sid goes into the X-FTL-SID header of every later request. Keep the sid in state and log in again only after a 401: Pi-hole allows few concurrent sessions, so never log in on every refresh. GET /api/stats/summary (queries.total, queries.blocked, queries.percent_blocked, clients.active, gravity.domains_being_blocked) and GET /api/dns/blocking (blocking is \"enabled\" or \"disabled\"). Show blocking status, queries today, blocked in percent and active clients. Blocking disabled = warn. Never show client names, IPs or queried domains."
+                secrets:
+                  password: { namespace: hugin, name: pihole, key: password }
             - group: Infra
               name: Garage
               href: http://yggdrasil.ts.kirillorlov.pro:3902/

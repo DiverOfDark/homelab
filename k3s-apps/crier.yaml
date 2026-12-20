@@ -31,7 +31,7 @@ spec:
           hnTop: 10
           lobstersTop: 10
           initialPosts: 3
-          openaiModel: gpt-5-mini
+          openaiModel: gpt-5.4-mini
           openaiReasoningEffort: low
 
         secrets:

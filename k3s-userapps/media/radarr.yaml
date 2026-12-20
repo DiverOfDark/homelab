@@ -58,9 +58,15 @@ spec:
             - mountPath: /media
               name: media
           livenessProbe:
+            # Allowed Hosts is set in the app (Settings > General), so a request
+            # to the pod IP, which is what a probe sends by default, gets a 400.
+            # localhost is always accepted.
             httpGet:
-              path: /
+              path: /ping
               port: 7878
+              httpHeaders:
+                - name: Host
+                  value: localhost
             initialDelaySeconds: 30
             periodSeconds: 10
             timeoutSeconds: 5
@@ -68,8 +74,11 @@ spec:
             failureThreshold: 3
           readinessProbe:
             httpGet:
-              path: /
+              path: /ping
               port: 7878
+              httpHeaders:
+                - name: Host
+                  value: localhost
             initialDelaySeconds: 10
             periodSeconds: 5
             timeoutSeconds: 3
