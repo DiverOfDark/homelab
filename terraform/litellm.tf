@@ -24,6 +24,8 @@ locals {
     # `bao kv get -field=key secret/litellm/<name>-key`.
     claude-code = ["anthropic/*"]
     codex       = ["gpt-*", "codex-*"]
+    # opencode on a PC, for the model served from the workstation.
+    opencode = ["local-qwen"]
     # The Renovate triage agents: Claude Code in CI, on the subscription token
     # from the CLAUDE_CODE_OAUTH_TOKEN secret. The key reaches their job pods
     # as LITELLM_KEY (k3s-userapps/github-runner/renovate-agent.yaml).

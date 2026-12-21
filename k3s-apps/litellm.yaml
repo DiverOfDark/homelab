@@ -203,6 +203,18 @@ spec:
                   litellm_params:
                     model: openai/gpt-live-1.1
                     api_key: os.environ/OPENAI_API_KEY
+                # A model on the workstation (quasar): an abliterated Qwen,
+                # served by difflab on port 8765 under the model name
+                # `difflab`, with no key. It answers only while the
+                # workstation is on and difflab is serving. The server has
+                # chat completions only; `custom_openai` is the provider type
+                # with which LiteLLM also answers Responses API calls for it,
+                # by translating them.
+                - model_name: local-qwen
+                  litellm_params:
+                    model: custom_openai/difflab
+                    api_base: http://quasar.kirillorlov.pro:8765/v1
+                    api_key: none
 
                 # Claude Code and Codex on a PC, each on its user's own
                 # subscription. No key here on purpose: the client sends its
