@@ -136,6 +136,20 @@ spec:
               value: email
             - name: GENERIC_USER_DISPLAY_NAME_ATTRIBUTE
               value: name
+            # Traces to Tempo (k3s-apps/tempo.yaml), for timing: one trace per
+            # request with model, tokens, key and session. No message content
+            # there, on purpose: it stays in LiteLLM's own logs, where a key
+            # can opt out. Tempo keeps a trace for 24 hours.
+            - name: LITELLM_OTEL_V2
+              value: "true"
+            - name: OTEL_EXPORTER
+              value: otlp_http
+            - name: OTEL_ENDPOINT
+              value: http://tempo.monitoring.svc.cluster.local:4318
+            - name: OTEL_SERVICE_NAME
+              value: litellm
+            - name: OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT
+              value: no_content
 
           # Prometheus metrics from a sidecar on its own port. /metrics on the
           # main port needs a LiteLLM key; the sidecar's does not, which is fine
@@ -204,8 +218,22 @@ spec:
               litellm_settings:
                 callbacks:
                   - prometheus
+                  # One trace per request to Tempo; see the OTEL_* variables
+                  # above.
+                  - otel
               general_settings:
                 store_model_in_db: false
+                # Keep each request and response, to read in the UI's Logs
+                # page. A key opts out in its metadata; the ones used by
+                # people do (terraform/litellm.tf), because their prompts
+                # carry whatever was on that person's screen.
+                store_prompts_in_spend_logs: true
+                # A week of logs, and never more than the database volume
+                # (20Gi) can take: past 12GB the oldest rows go first, until
+                # 8GB are left.
+                maximum_spend_logs_retention_period: 7d
+                maximum_spend_logs_size: 12GB
+                maximum_spend_logs_cleanup_target_size: 8GB
 
         extraResources:
           # Every manifest here goes through Helm's `tpl`, so a literal
@@ -219,8 +247,10 @@ spec:
             spec:
               instances: 2
               imageName: ghcr.io/cloudnative-pg/postgresql:17
+              # Room for a week of stored requests and responses; see
+              # maximum_spend_logs_size above.
               storage:
-                size: 5Gi
+                size: 20Gi
                 storageClass: ceph-block
               monitoring:
                 enablePodMonitor: true

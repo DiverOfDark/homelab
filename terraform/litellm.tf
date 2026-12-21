@@ -29,6 +29,12 @@ locals {
     # as LITELLM_KEY (k3s-userapps/github-runner/renovate-agent.yaml).
     renovate-agent = ["anthropic/*"]
   }
+
+  # Keys whose requests and responses LiteLLM must not keep (it keeps them for
+  # every other key: store_prompts_in_spend_logs in k3s-apps/litellm.yaml).
+  # These are used by a person at a PC, so their prompts carry whatever that
+  # person had open. Tokens, model and timing are still recorded.
+  litellm_keys_without_stored_prompts = ["claude-code", "codex"]
 }
 
 # The key value is made here and not by LiteLLM, so that it survives a loss
@@ -47,6 +53,10 @@ resource "litellm_key" "app" {
   key_alias = each.key
   key       = "sk-${random_password.litellm_app_key[each.key].result}"
   models    = each.value
+
+  metadata = contains(local.litellm_keys_without_stored_prompts, each.key) ? {
+    store_prompts_in_spend_logs = "false"
+  } : null
 }
 
 # Consumed in-cluster by ESO, in each app's own ExternalSecret.
