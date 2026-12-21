@@ -230,6 +230,13 @@ spec:
                   - otel
               general_settings:
                 store_model_in_db: false
+                # The admin UI is signed in to through Zitadel only. Without
+                # this the UI also accepts the user `admin` with the master
+                # key as password, and warns about it on every page. The
+                # master key still works for the API, and Zitadel's user is
+                # the admin (PROXY_ADMIN_ID), so if Zitadel is down the way
+                # back in to the UI is to take this line out again.
+                disable_env_credential_login: true
                 # Keep each request and response, to read in the UI's Logs
                 # page. That is for every key, the ones on a PC included, so
                 # the logs hold whatever was in those sessions: file
