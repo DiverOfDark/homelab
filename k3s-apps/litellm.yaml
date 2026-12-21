@@ -136,10 +136,12 @@ spec:
               value: email
             - name: GENERIC_USER_DISPLAY_NAME_ATTRIBUTE
               value: name
-            # Traces to Tempo (k3s-apps/tempo.yaml), for timing: one trace per
-            # request with model, tokens, key and session. No message content
-            # there, on purpose: it stays in LiteLLM's own logs, where a key
-            # can opt out. Tempo keeps a trace for 24 hours.
+            # Traces to Tempo (k3s-apps/tempo.yaml): one trace per request with
+            # model, tokens, key and session, and the messages themselves
+            # (span_only puts them on the span, as gen_ai.input.messages and
+            # gen_ai.output.messages). A long conversation is megabytes in one
+            # attribute, which is why Tempo's limits are raised there. Tempo
+            # keeps a trace for 24 hours.
             - name: LITELLM_OTEL_V2
               value: "true"
             - name: OTEL_EXPORTER
@@ -149,7 +151,12 @@ spec:
             - name: OTEL_SERVICE_NAME
               value: litellm
             - name: OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT
-              value: no_content
+              value: span_only
+            # In its own logs LiteLLM cuts every text longer than 2048
+            # characters down to its two ends. A megabyte per text keeps
+            # prompts, file contents and tool output whole.
+            - name: MAX_STRING_LENGTH_PROMPT_IN_DB
+              value: "1048576"
 
           # Prometheus metrics from a sidecar on its own port. /metrics on the
           # main port needs a LiteLLM key; the sidecar's does not, which is fine
@@ -224,9 +231,11 @@ spec:
               general_settings:
                 store_model_in_db: false
                 # Keep each request and response, to read in the UI's Logs
-                # page. A key opts out in its metadata; the ones used by
-                # people do (terraform/litellm.tf), because their prompts
-                # carry whatever was on that person's screen.
+                # page. That is for every key, the ones on a PC included, so
+                # the logs hold whatever was in those sessions: file
+                # contents, command output, secrets that were read. A key can
+                # opt out with `store_prompts_in_spend_logs: "false"` in its
+                # metadata, for these logs only, not for the traces.
                 store_prompts_in_spend_logs: true
                 # A week of logs, and never more than the database volume
                 # (20Gi) can take: past 12GB the oldest rows go first, until

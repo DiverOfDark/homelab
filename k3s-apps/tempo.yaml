@@ -18,6 +18,20 @@ spec:
       valuesObject:
         tempo:
           retention: 24h
+          # The LiteLLM gateway (k3s-apps/litellm.yaml) sends its traces with the
+          # messages of each request in them, and a long conversation is one
+          # attribute of several megabytes. Tempo's defaults are for ordinary
+          # traces: 5MB per trace, 20MiB per request to the receiver, and 2048
+          # bytes per attribute (see `config` below), after which it cuts.
+          overrides:
+            defaults:
+              global:
+                max_bytes_per_trace: 33554432
+          receivers:
+            otlp:
+              protocols:
+                http:
+                  max_request_body_size: 67108864
           storage:
             trace:
               backend: local
@@ -25,6 +39,68 @@ spec:
                 path: /var/tempo/traces
         # top-level key (it was nested under `tempo:`, where the chart ignores it,
         # so traces lived on the container filesystem)
+        # The chart's own `config` template (chart 3.2.1), unchanged except for
+        # the one line `max_attribute_bytes`: the chart has no value for anything
+        # under `distributor` but the receivers, and Tempo has no flag for it.
+        # When the chart is upgraded, copy its `config` again and put the line back.
+        config: |
+          stream_over_http_enabled: {{ .Values.tempo.streamOverHttpEnabled }}
+          memberlist:
+            cluster_label: "{{ .Release.Name }}.{{ .Release.Namespace }}"
+          multitenancy_enabled: {{ .Values.tempo.multitenancyEnabled }}
+          usage_report:
+            reporting_enabled: {{ .Values.tempo.reportingEnabled }}
+          {{- $backendScheduler := dict "provider" (dict "compaction" (dict "compaction" (dict "block_retention" .Values.tempo.retention))) }}
+          {{- with .Values.tempo.backendScheduler }}
+          {{- $backendScheduler = mergeOverwrite $backendScheduler (deepCopy .) }}
+          {{- end }}
+          backend_scheduler:
+            {{- toYaml $backendScheduler | nindent 6 }}
+          {{- $backendWorker := dict "compaction" (deepCopy ($backendScheduler.provider.compaction.compaction | default dict)) }}
+          {{- with .Values.tempo.backendWorker }}
+          {{- $backendWorker = mergeOverwrite $backendWorker (deepCopy .) }}
+          {{- end }}
+          backend_worker:
+            {{- toYaml $backendWorker | nindent 6 }}
+          distributor:
+            max_attribute_bytes: 8388608
+            receivers:
+              {{- toYaml .Values.tempo.receivers | nindent 8 }}
+          {{- with .Values.tempo.liveStore }}
+          live_store:
+            {{- toYaml . | nindent 6 }}
+          {{- end }}
+          server:
+            {{- toYaml .Values.tempo.server | nindent 6 }}
+          storage:
+            {{- toYaml .Values.tempo.storage | nindent 6 }}
+          querier:
+            {{- toYaml .Values.tempo.querier | nindent 6 }}
+          query_frontend:
+            {{- toYaml .Values.tempo.queryFrontend | nindent 6 }}
+          overrides:
+            {{- toYaml .Values.tempo.overrides | nindent 6 }}
+            {{- if .Values.tempo.metricsGenerator.enabled }}
+          metrics_generator:
+            {{- if .Values.tempo.metricsGenerator.processor }}
+            processor:
+              {{- toYaml .Values.tempo.metricsGenerator.processor | nindent 8 }}
+            {{- end }}
+            {{- if .Values.tempo.metricsGenerator.registry }}
+            registry:
+              {{- toYaml .Values.tempo.metricsGenerator.registry | nindent 8 }}
+            {{- end }}
+            storage:
+              path: {{ .Values.tempo.metricsGenerator.storage.path | quote }}
+              {{- if .Values.tempo.metricsGenerator.storage.remote_write }}
+              remote_write:
+                {{- toYaml .Values.tempo.metricsGenerator.storage.remote_write | nindent 10 }}
+              {{- else }}
+              remote_write:
+                - url: {{ .Values.tempo.metricsGenerator.remoteWriteUrl }}
+              {{- end }}
+            {{- end }}
+
         persistence:
           enabled: true
           storageClassName: ceph-block
