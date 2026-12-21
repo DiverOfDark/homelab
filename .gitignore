@@ -11,3 +11,6 @@ terraform/*.tfstate
 terraform/*.backup
 terraform/credentials*.tfvars
 terraform/config.kubernetes.tfbackend
+# Python bytecode (from running or compiling the scripts in .github/ locally)
+__pycache__/
+*.pyc
