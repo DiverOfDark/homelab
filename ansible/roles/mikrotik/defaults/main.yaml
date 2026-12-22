@@ -60,6 +60,13 @@ mikrotik_disk_log_file: "{{ mikrotik_container_disk }}/router-log"
 mikrotik_disk_log_lines_per_file: 10000
 mikrotik_disk_log_file_count: 7
 
+# Regulatory country for all WiFi radios (the user's choice, 2026-12-21).
+# Applied as one network radio entry without labels, so it matches every band.
+# The per-band entries (channel/width, hand-made, not in this role) still say
+# Germany; this entry comes after them and wins. Changing it restarts all
+# radios: clients drop for 5-70 s, 5 GHz DFS channels wait 1-10 min.
+mikrotik_wifi_country: United States
+
 # MikroDash, a web dashboard for the router (tasks/mikrodash.yaml), as a
 # second container on the LAN bridge: http://192.168.178.3/. It logs in to
 # the router's API as the read-only user `mikrodash`; that connection, its own

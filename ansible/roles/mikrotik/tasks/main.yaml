@@ -46,6 +46,22 @@
     data:
       - enabled: false
 
+# --- WiFi -------------------------------------------------------------------
+
+# Owns only the entry that sets the country for all radios (no labels); the
+# per-band channel entries are still plain router config.
+- name: WiFi regulatory country
+  tags: [wifi]
+  community.routeros.api_modify:
+    path: interface wifi network radio
+    restrict:
+      - field: labels
+        match_disabled: true
+    handle_absent_entries: remove
+    handle_entries_content: remove_as_much_as_possible
+    data:
+      - configuration.country: "{{ mikrotik_wifi_country }}"
+
 # --- logging ----------------------------------------------------------------
 
 # RouterOS refuses a file name in a folder that does not exist yet, so the
