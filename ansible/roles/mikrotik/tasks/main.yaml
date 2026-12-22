@@ -46,6 +46,41 @@
     data:
       - enabled: false
 
+# --- logging ----------------------------------------------------------------
+
+# RouterOS refuses a file name in a folder that does not exist yet, so the
+# files sit at the top of the disk.
+- name: Log action that writes to the container disk
+  tags: [logging]
+  community.routeros.api_modify:
+    path: system logging action
+    data:
+      - name: sdcard
+        target: disk
+        disk-file-name: "{{ mikrotik_disk_log_file }}"
+        disk-lines-per-file: "{{ mikrotik_disk_log_lines_per_file }}"
+        disk-file-count: "{{ mikrotik_disk_log_file_count }}"
+        disk-stop-on-full: false
+
+# Owns only the rules that use the disk action; the default memory and echo
+# rules are left alone.
+- name: Log rules for the container disk
+  tags: [logging]
+  community.routeros.api_modify:
+    path: system logging
+    restrict:
+      - field: action
+        values: [sdcard]
+    handle_absent_entries: remove
+    handle_entries_content: remove_as_much_as_possible
+    data:
+      - {topics: info, action: sdcard}
+      - {topics: warning, action: sdcard}
+      - {topics: error, action: sdcard}
+      - {topics: critical, action: sdcard}
+      # AP starts and stops, auth timeouts: not in the memory log.
+      - {topics: "wireless,debug", action: sdcard}
+
 # --- containers -------------------------------------------------------------
 
 # Fails when the card is missing. This model shares every new disk over SMB
