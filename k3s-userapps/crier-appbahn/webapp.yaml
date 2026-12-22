@@ -1,0 +1,53 @@
+# crier, on AppBahn: built by GitImage from the repository's master and
+# rolled out on each new build. It serves only GET /health, which the
+# platform checks; the URL crier.crier-appbahn.apps.kirillorlov.pro is
+# internal. It runs beside the old crier, in namespace crier, until that
+# one is retired.
+# A changed secret or variable rolls it out, as Reloader did before.
+# One pod at a time, replaced with Recreate, since it mounts a
+# ReadWriteOnce volume.
+apiVersion: templates.appbahn.cloud/v1
+kind: WebApp
+metadata:
+  name: crier
+  namespace: crier-appbahn
+spec:
+  source:
+    git:
+      url: https://github.com/DiverOfDark/crier.git
+      branch: master
+      # Rust release build; Kata sizes the VM from the limits.
+      buildResources:
+        requests: { cpu: "2", memory: 2Gi }
+        limits: { cpu: "4", memory: 6Gi }
+  port: 8080
+  healthCheck:
+    path: /health
+  resources:
+    requests: { cpu: 10m, memory: 32Mi }
+    limits: { memory: 256Mi }
+  mounts:
+    - volume: data
+      path: /data
+  dependencies:
+    crier:
+      ref: { kind: RemoteSecret, name: crier }
+    litellm:
+      ref: { kind: RemoteSecret, name: litellm }
+  env:
+    CRIER_LISTEN: 0.0.0.0:8080
+    CRIER_DATABASE_URL: sqlite:///data/crier.sqlite
+    CRIER_LOG_JSON: "true"
+    RUST_LOG: info
+    CRIER_POLL_INTERVAL_SECONDS: "600"
+    CRIER_HN_TOP: "10"
+    CRIER_LOBSTERS_TOP: "10"
+    CRIER_INITIAL_POSTS: "3"
+    # Through the LiteLLM gateway (k3s-apps/litellm.yaml), which records
+    # usage under crier's own key and decides which model cheapest-openai is.
+    CRIER_OPENAI_URL: http://litellm.litellm.svc.cluster.local:4000/v1/chat/completions
+    CRIER_OPENAI_MODEL: cheapest-openai
+    CRIER_OPENAI_REASONING_EFFORT: low
+    TELEGRAM_BOT_TOKEN: ${{ deps.crier.telegram_bot_token }}
+    TELEGRAM_CHAT_ID: ${{ deps.crier.telegram_chat_id }}
+    OPENAI_API_KEY: ${{ deps.litellm.key }}
