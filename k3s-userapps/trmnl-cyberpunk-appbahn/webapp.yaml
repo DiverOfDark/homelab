@@ -1,0 +1,57 @@
+# trmnl-cyberpunk, on AppBahn: built by GitImage from the repository's main
+# and rolled out on each new build, at the internal URL
+# trmnl-cyberpunk.trmnl-cyberpunk-appbahn.apps.kirillorlov.pro. It runs
+# beside the old app, in namespace trmnl-cyberpunk, which keeps
+# trmnl.kirillorlov.pro and the device until it is retired. It starts with
+# an empty volume: no memo and no /agents logins, whose refresh tokens
+# rotate, so a copy would sign one of the two apps out.
+# A changed secret or variable rolls it out.
+apiVersion: templates.appbahn.cloud/v1
+kind: WebApp
+metadata:
+  name: trmnl-cyberpunk
+  namespace: trmnl-cyberpunk-appbahn
+spec:
+  source:
+    git:
+      url: https://github.com/DiverOfDark/trmnl-cyberpunk.git
+      branch: main
+      # Rust release build; Kata sizes the VM from the limits.
+      buildResources:
+        requests: { cpu: "2", memory: 2Gi }
+        limits: { cpu: "4", memory: 6Gi }
+  port: 8080
+  healthCheck:
+    path: /health
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { cpu: "1", memory: 512Mi }
+  mounts:
+    - volume: data
+      path: /data
+  dependencies:
+    trmnl:
+      ref: { kind: RemoteSecret, name: trmnl-cyberpunk }
+  env:
+    LISTEN: 0.0.0.0:8080
+    DATA_DIR: /data
+    RUST_LOG: trmnl_cyberpunk=info
+    BASE_URL: https://trmnl-cyberpunk.trmnl-cyberpunk-appbahn.apps.kirillorlov.pro
+    REFRESH_SECS: "3600"
+    FETCH_INTERVAL_SECS: "300"
+    TZ: Europe/Berlin
+    PROMETHEUS_URL: http://prometheus-kube-prometheus-prometheus.prometheus.svc.cluster.local:9090
+    ALERTMANAGER_URL: http://prometheus-kube-prometheus-alertmanager.prometheus.svc.cluster.local:9093
+    ACTUALBUDGET_URL: https://money-api.kirillorlov.pro/v1/
+    WEATHER_LAT: "52.50"
+    WEATHER_LON: "13.33"
+    WEATHER_TZ: Europe/Berlin
+    TRACKHOUND_BASE_URL: https://trackhound.kirillorlov.pro
+    # Desk screen: contribution heatmap of this GitHub account (public
+    # profile calendar, no token needed).
+    GITHUB_USER: DiverOfDark
+    TRMNL_API_KEY: ${{ deps.trmnl.api_key }}
+    ICS_URLS: ${{ deps.trmnl.ics_urls }}
+    ACTUALBUDGET_KEY: ${{ deps.trmnl.actualbudget_key }}
+    ACTUALBUDGET_SYNC_ID: ${{ deps.trmnl.actualbudget_syncid }}
+    ACTUALBUDGET_PASSWORD: ${{ deps.trmnl.actualbudget_encryption }}
