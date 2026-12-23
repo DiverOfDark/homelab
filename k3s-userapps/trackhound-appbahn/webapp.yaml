@@ -1,9 +1,9 @@
 # trackhound, on AppBahn: built by GitImage from the repository's master
-# and rolled out on each new build. Its URL
-# trackhound.trackhound-appbahn.apps.kirillorlov.pro is internal.
-# It runs no pod (replicas: 0) while the old trackhound, in namespace
-# trackhound, still scans Gmail: two would each scan and send the same mail
-# to the model. The cutover copies the old database here and starts it.
+# and rolled out on each new build. It answers at trackhound.kirillorlov.pro,
+# its custom domain, which trmnl-cyberpunk reads parcels from, and at its own
+# internal URL trackhound.trackhound-appbahn.apps.kirillorlov.pro. Its
+# volume holds the old app's database, copied over while that was stopped.
+# Hugin lists it under Apps, from the annotations below.
 # A changed secret or variable rolls it out.
 apiVersion: templates.appbahn.cloud/v1
 kind: WebApp
@@ -19,8 +19,22 @@ spec:
       buildResources:
         requests: { cpu: "2", memory: 2Gi }
         limits: { cpu: "4", memory: 6Gi }
-  replicas: 0
   port: 8080
+  domains:
+    - trackhound.kirillorlov.pro
+  ingressAnnotations:
+    hugin.dev/enabled: "true"
+    hugin.dev/href: https://trackhound.kirillorlov.pro/api-docs
+    hugin.dev/group: Apps
+    hugin.dev/name: Trackhound
+    hugin.dev/icon: mdi-package-variant-closed
+    hugin.dev/pod-selector: app.kubernetes.io/name=trackhound
+    hugin.dev/description: Gmail parcel tracker with 17TRACK sync
+    # No hand-written widget: hugin's generator writes one for the image
+    # and stores it as a Widget resource in the hugin namespace.
+    hugin.dev/widget.type: auto
+    hugin.dev/widget.url: http://trackhound.trackhound-appbahn.svc.cluster.local
+    hugin.dev/widget.hint: parcels in transit and delivered recently
   healthCheck:
     path: /healthz
   resources:
