@@ -107,6 +107,17 @@ spec:
                       velero.io/backup-type: "snapshot"
                   action:
                     type: snapshot
+                # VictoriaMetrics data (victoriametrics/vmsingle-main): copied
+                # from a CSI snapshot. The file-level copy of the live volume
+                # was canceled in 6 of 24 runs when a merge removed a part
+                # directory mid-copy ("readdirent ... no such file or
+                # directory"), and each time the backup then sat until the 4h
+                # timeout.
+                - conditions:
+                    pvcLabels:
+                      app.kubernetes.io/name: vmsingle
+                  action:
+                    type: snapshot
                 - conditions: {}
                   action:
                     type: fs-backup
