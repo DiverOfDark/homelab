@@ -1,10 +1,9 @@
 # trmnl-cyberpunk, on AppBahn: built by GitImage from the repository's main
-# and rolled out on each new build, at the internal URL
-# trmnl-cyberpunk.trmnl-cyberpunk-appbahn.apps.kirillorlov.pro. It runs
-# beside the old app, in namespace trmnl-cyberpunk, which keeps
-# trmnl.kirillorlov.pro and the device until it is retired. It starts with
-# an empty volume: no memo and no /agents logins, whose refresh tokens
-# rotate, so a copy would sign one of the two apps out.
+# and rolled out on each new build. It answers at trmnl.kirillorlov.pro, its
+# custom domain, which the device fetches from, and at its own internal URL
+# trmnl-cyberpunk.trmnl-cyberpunk-appbahn.apps.kirillorlov.pro. Its volume
+# holds what the old app's did: the memo, the devices and the /agents
+# logins, copied over while the old app was stopped.
 # A changed secret or variable rolls it out.
 apiVersion: templates.appbahn.cloud/v1
 kind: WebApp
@@ -21,6 +20,8 @@ spec:
         requests: { cpu: "2", memory: 2Gi }
         limits: { cpu: "4", memory: 6Gi }
   port: 8080
+  domains:
+    - trmnl.kirillorlov.pro
   healthCheck:
     path: /health
   resources:
@@ -36,7 +37,7 @@ spec:
     LISTEN: 0.0.0.0:8080
     DATA_DIR: /data
     RUST_LOG: trmnl_cyberpunk=info
-    BASE_URL: https://trmnl-cyberpunk.trmnl-cyberpunk-appbahn.apps.kirillorlov.pro
+    BASE_URL: https://trmnl.kirillorlov.pro
     REFRESH_SECS: "3600"
     FETCH_INTERVAL_SECS: "300"
     TZ: Europe/Berlin
