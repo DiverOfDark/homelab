@@ -124,7 +124,7 @@ spec:
   sources:
     - chart: rook-ceph-cluster
       repoURL: https://charts.rook.io/release
-      targetRevision: 1.21.3
+      targetRevision: 1.21.4
       helm:
         valuesObject:
           cephImage:
