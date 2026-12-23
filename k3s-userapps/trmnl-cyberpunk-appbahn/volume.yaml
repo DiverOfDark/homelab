@@ -1,0 +1,12 @@
+# trmnl-cyberpunk's DATA_DIR: the memo written in the web editor, the
+# registered devices and the Claude and Codex logins of /agents.
+# ReadWriteMany (CephFS), so the old and the new pod mount it together and
+# a rollout keeps the app up. Retained when the Volume is deleted.
+apiVersion: templates.appbahn.cloud/v1
+kind: Volume
+metadata:
+  name: data
+  namespace: trmnl-cyberpunk-appbahn
+spec:
+  size: 64Mi
+  accessMode: ReadWriteMany
