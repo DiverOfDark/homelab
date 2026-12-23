@@ -276,9 +276,11 @@ spec:
               instances: 2
               imageName: ghcr.io/cloudnative-pg/postgresql:17
               # Room for a week of stored requests and responses; see
-              # maximum_spend_logs_size above.
+              # maximum_spend_logs_size above. Grown live to 50Gi on
+              # 2026-12-23 after unarchivable WAL filled 20Gi (see the 5205
+              # rule in talos/talconfig.yaml); CNPG cannot shrink it back.
               storage:
-                size: 20Gi
+                size: 50Gi
                 storageClass: ceph-block
               monitoring:
                 enablePodMonitor: true
