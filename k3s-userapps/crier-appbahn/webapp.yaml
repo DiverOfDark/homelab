@@ -1,8 +1,7 @@
 # crier, on AppBahn: built by GitImage from the repository's master and
 # rolled out on each new build. It serves only GET /health, which the
 # platform checks; the URL crier.crier-appbahn.apps.kirillorlov.pro is
-# internal. It runs beside the old crier, in namespace crier, until that
-# one is retired.
+# internal. Hugin lists it under Apps, from the annotations below.
 # A changed secret or variable rolls it out, as Reloader did before.
 # One pod at a time, replaced with Recreate, since it mounts a
 # ReadWriteOnce volume.
@@ -21,6 +20,14 @@ spec:
         requests: { cpu: "2", memory: 2Gi }
         limits: { cpu: "4", memory: 6Gi }
   port: 8080
+  ingressAnnotations:
+    hugin.dev/enabled: "true"
+    hugin.dev/href: https://crier.crier-appbahn.apps.kirillorlov.pro/health
+    hugin.dev/group: Apps
+    hugin.dev/name: Crier
+    hugin.dev/icon: telegram.png
+    hugin.dev/pod-selector: app.kubernetes.io/name=crier
+    hugin.dev/description: Hacker News and Lobsters digest to Telegram
   healthCheck:
     path: /health
   resources:
