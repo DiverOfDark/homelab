@@ -1,0 +1,54 @@
+# trackhound, on AppBahn: built by GitImage from the repository's master
+# and rolled out on each new build. Its URL
+# trackhound.trackhound-appbahn.apps.kirillorlov.pro is internal.
+# It runs no pod (replicas: 0) while the old trackhound, in namespace
+# trackhound, still scans Gmail: two would each scan and send the same mail
+# to the model. The cutover copies the old database here and starts it.
+# A changed secret or variable rolls it out.
+apiVersion: templates.appbahn.cloud/v1
+kind: WebApp
+metadata:
+  name: trackhound
+  namespace: trackhound-appbahn
+spec:
+  source:
+    git:
+      url: https://github.com/DiverOfDark/trackhound.git
+      branch: master
+      # Rust release build; Kata sizes the VM from the limits.
+      buildResources:
+        requests: { cpu: "2", memory: 2Gi }
+        limits: { cpu: "4", memory: 6Gi }
+  replicas: 0
+  port: 8080
+  healthCheck:
+    path: /healthz
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { cpu: "1", memory: 512Mi }
+  mounts:
+    - volume: data
+      path: /data
+  dependencies:
+    trackhound:
+      ref: { kind: RemoteSecret, name: trackhound }
+    litellm:
+      ref: { kind: RemoteSecret, name: litellm }
+  env:
+    TRACKHOUND_BIND_ADDR: 0.0.0.0:8080
+    TRACKHOUND_DATABASE_URL: sqlite:///data/trackhound.sqlite
+    TRACKHOUND_GMAIL_SCAN_INTERVAL_SECONDS: "1800"
+    TRACKHOUND_TRACK17_SYNC_INTERVAL_SECONDS: "3600"
+    TRACKHOUND_GMAIL_QUERY: "newer_than:14d (shipment OR tracking OR package OR parcel OR delivery OR amazon OR dhl OR dpd OR ups OR fedex OR gls)"
+    # Through the LiteLLM gateway (k3s-apps/litellm.yaml), which records
+    # usage under trackhound's own key and decides which model
+    # cheapest-openai is.
+    TRACKHOUND_OPENAI_MODEL: cheapest-openai
+    TRACKHOUND_OPENAI_URL: http://litellm.litellm.svc.cluster.local:4000/v1/chat/completions
+    GMAIL_IMAP_HOST: imap.gmail.com
+    GMAIL_IMAP_PORT: "993"
+    GMAIL_IMAP_USERNAME: diverofdark@gmail.com
+    GMAIL_IMAP_MAILBOX: INBOX
+    OPENAI_API_KEY: ${{ deps.litellm.key }}
+    GMAIL_IMAP_PASSWORD: ${{ deps.trackhound.gmail_imap_password }}
+    TRACK17_SECURITY_KEY: ${{ deps.trackhound.track17_security_key }}
