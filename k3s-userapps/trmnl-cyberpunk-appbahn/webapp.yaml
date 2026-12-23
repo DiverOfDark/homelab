@@ -4,6 +4,7 @@
 # trmnl-cyberpunk.trmnl-cyberpunk-appbahn.apps.kirillorlov.pro. Its volume
 # holds what the old app's did: the memo, the devices and the /agents
 # logins, copied over while the old app was stopped.
+# Hugin lists it under Apps, from the annotations below.
 # A changed secret or variable rolls it out.
 apiVersion: templates.appbahn.cloud/v1
 kind: WebApp
@@ -22,6 +23,14 @@ spec:
   port: 8080
   domains:
     - trmnl.kirillorlov.pro
+  ingressAnnotations:
+    hugin.dev/enabled: "true"
+    hugin.dev/href: https://trmnl.kirillorlov.pro/dashboard.png
+    hugin.dev/group: Apps
+    hugin.dev/name: TRMNL Cyberpunk
+    hugin.dev/icon: https://avatars.githubusercontent.com/u/164423030?s=48&v=4
+    hugin.dev/pod-selector: app.kubernetes.io/name=trmnl-cyberpunk
+    hugin.dev/description: Spectra 6-color e-ink dashboard
   healthCheck:
     path: /health
   resources:
