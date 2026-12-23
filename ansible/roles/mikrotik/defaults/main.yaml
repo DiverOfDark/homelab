@@ -60,14 +60,14 @@ mikrotik_disk_log_file: "{{ mikrotik_container_disk }}/router-log"
 mikrotik_disk_log_lines_per_file: 10000
 mikrotik_disk_log_file_count: 7
 
-# Regulatory country for all WiFi radios. Applied as one network radio entry
-# without labels, so it matches every band; the per-band entries (channel/width,
-# hand-made, not in this role) also say Germany. Changing it restarts all
-# radios: clients drop for 5-70 s, 5 GHz DFS channels wait 1-10 min.
-# Was United States from 2026-12-21 to 2026-12-23: in that time the 2.4 GHz
-# radio (RouterOS 7.26rc2) three times stopped answering new joins; back to
-# Germany while we test whether the country was the trigger.
-mikrotik_wifi_country: Germany
+# Regulatory country for all WiFi radios (the user's choice). Applied as one
+# network radio entry without labels, so it matches every band; it comes after
+# the hand-made per-band entries (channel/width, not in this role, still say
+# Germany) and wins. Changing it restarts all radios: clients drop for 5-70 s,
+# 5 GHz DFS channels wait 1-10 min.
+# Briefly Germany on 2026-12-23 while we suspected the country of the 2.4 GHz
+# outages; the outage came back under Germany too, so the country is not it.
+mikrotik_wifi_country: United States
 
 # MikroDash, a web dashboard for the router (tasks/mikrodash.yaml), as a
 # second container on the LAN bridge: http://192.168.178.3/. It logs in to
