@@ -1,9 +1,11 @@
 # voice-assistant, the Femto StackChan's voice backend, on AppBahn: built
 # by GitImage from backend/ of the stackchan repository's main and rolled
-# out on each new build; a build that fails leaves the running one. Its URL
-# voice-assistant.voice-assistant-appbahn.apps.kirillorlov.pro is internal;
-# the robot still talks to the old one, in namespace voice-assistant, until
-# the cutover.
+# out on each new build; a build that fails leaves the running one. The
+# robot talks to it at voice-assistant.kirillorlov.pro, its custom domain;
+# its own internal URL is
+# voice-assistant.voice-assistant-appbahn.apps.kirillorlov.pro. Its volume
+# holds the old app's wake samples and device logs, copied over while that
+# was stopped. Hugin lists it under Apps, from the annotations below.
 # A changed secret or variable rolls it out.
 apiVersion: templates.appbahn.cloud/v1
 kind: WebApp
@@ -17,6 +19,14 @@ spec:
       branch: main
       path: backend
   port: 7860
+  domains:
+    - voice-assistant.kirillorlov.pro
+  ingressAnnotations:
+    hugin.dev/enabled: "true"
+    hugin.dev/href: https://voice-assistant.kirillorlov.pro
+    hugin.dev/group: Apps
+    hugin.dev/name: Voice Assistant
+    hugin.dev/pod-selector: app.kubernetes.io/name=voice-assistant
   healthCheck:
     path: /health
   resources:
