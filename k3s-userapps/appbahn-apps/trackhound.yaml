@@ -52,10 +52,22 @@ spec:
       buildResources:
         requests: { cpu: "2", memory: 2Gi }
         limits: { cpu: "4", memory: 6Gi }
-  # Stopped until the cutover from trackhound-appbahn copies its data here: two
-  # would run side by side. The cutover also moves its domain and hugin entry.
-  replicas: 0
   port: 8080
+  domains:
+    - trackhound.kirillorlov.pro
+  ingressAnnotations:
+    hugin.dev/enabled: "true"
+    hugin.dev/href: https://trackhound.kirillorlov.pro/api-docs
+    hugin.dev/group: Apps
+    hugin.dev/name: Trackhound
+    hugin.dev/icon: mdi-package-variant-closed
+    hugin.dev/pod-selector: app.kubernetes.io/name=trackhound
+    hugin.dev/description: Gmail parcel tracker with 17TRACK sync
+    # No hand-written widget: hugin's generator writes one for the image
+    # and stores it as a Widget resource in the hugin namespace.
+    hugin.dev/widget.type: auto
+    hugin.dev/widget.url: http://trackhound.appbahn-apps.svc.cluster.local
+    hugin.dev/widget.hint: parcels in transit and delivered recently
   healthCheck:
     path: /healthz
   resources:

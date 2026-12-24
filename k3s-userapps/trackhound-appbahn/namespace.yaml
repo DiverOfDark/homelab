@@ -1,9 +1,0 @@
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: trackhound-appbahn
-  labels:
-    # The WebApp's GitImage builds run in Kata with BuildKit privileged
-    # inside the VM (privilegedInSandbox), which the cluster's default
-    # baseline level rejects.
-    pod-security.kubernetes.io/enforce: privileged

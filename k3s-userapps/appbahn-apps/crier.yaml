@@ -52,10 +52,15 @@ spec:
       buildResources:
         requests: { cpu: "2", memory: 2Gi }
         limits: { cpu: "4", memory: 6Gi }
-  # Stopped until the cutover from crier-appbahn copies its data here: two
-  # would run side by side. The cutover also moves its domain and hugin entry.
-  replicas: 0
   port: 8080
+  ingressAnnotations:
+    hugin.dev/enabled: "true"
+    hugin.dev/href: https://crier.appbahn-apps.apps.kirillorlov.pro/health
+    hugin.dev/group: Apps
+    hugin.dev/name: Crier
+    hugin.dev/icon: telegram.png
+    hugin.dev/pod-selector: app.kubernetes.io/name=crier
+    hugin.dev/description: Hacker News and Lobsters digest to Telegram
   healthCheck:
     path: /health
   resources:
