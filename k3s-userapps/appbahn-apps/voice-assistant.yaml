@@ -1,0 +1,84 @@
+# voice-assistant's key for the LiteLLM gateway, made by tofu
+# (terraform/litellm.tf), read from OpenBao by AppBahn's RemoteSecret. The
+# custom voice belongs to the OpenAI account behind the gateway.
+apiVersion: templates.appbahn.cloud/v1
+kind: RemoteSecret
+metadata:
+  name: voice-assistant-litellm
+  namespace: appbahn-apps
+spec:
+  key: litellm/voice-assistant-key
+---
+# voice-assistant's /data: the wake samples the robot uploads, a corpus for
+# retraining the wake word, and the device logs. ReadWriteOnce, so the app
+# runs one pod at a time. Retained when the Volume is deleted.
+apiVersion: templates.appbahn.cloud/v1
+kind: Volume
+metadata:
+  name: voice-assistant-data
+  namespace: appbahn-apps
+spec:
+  size: 2Gi
+---
+# voice-assistant, the Femto StackChan's voice backend, on AppBahn: built
+# by GitImage from backend/ of the stackchan repository's main and rolled
+# out on each new build; a build that fails leaves the running one. The
+# robot talks to it at voice-assistant.kirillorlov.pro, its custom domain;
+# its own internal URL is
+# voice-assistant.appbahn-apps.apps.kirillorlov.pro. Its volume
+# holds the old app's wake samples and device logs, copied over while that
+# was stopped. Hugin lists it under Apps, from the annotations below.
+# A changed secret or variable rolls it out.
+apiVersion: templates.appbahn.cloud/v1
+kind: WebApp
+metadata:
+  name: voice-assistant
+  namespace: appbahn-apps
+spec:
+  source:
+    git:
+      url: https://github.com/DiverOfDark/stackchan.git
+      branch: main
+      path: backend
+  # Stopped until the cutover from voice-assistant-appbahn copies its data here: two
+  # would run side by side. The cutover also moves its domain and hugin entry.
+  replicas: 0
+  port: 7860
+  healthCheck:
+    path: /health
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 512Mi }
+  mounts:
+    - volume: voice-assistant-data
+      path: /data
+  dependencies:
+    litellm:
+      ref: { kind: RemoteSecret, name: voice-assistant-litellm }
+  env:
+    HTTP_PORT: "7860"
+    # Both models go through the LiteLLM gateway (k3s-apps/litellm.yaml),
+    # which records usage under voice-assistant's own key and decides which
+    # models cheapest-openai and voice-openai are.
+    OPENAI_API_KEY: ${{ deps.litellm.key }}
+    OPENAI_BASE_URL: http://litellm.litellm.svc.cluster.local:4000/v1
+    OPENAI_LIVE_URL: ws://litellm.litellm.svc.cluster.local:4000/v1/live/sessions
+    # What the voice model delegates lookups to: a text model with web search.
+    AGENT_MODEL: cheapest-openai
+    AGENT_EFFORT: low
+    AGENT_LOCATION: Berlin, Germany
+    AGENT_TIMEZONE: Europe/Berlin
+    OPENAI_LIVE_MODEL: voice-openai
+    # Femto's voice: made from the description below with OpenAI's
+    # POST /v1/audio/voices. To change it, create a new voice and replace both.
+    OPENAI_LIVE_VOICE: voice_6af9af724050819195da94d8241168cd
+    OPENAI_LIVE_VOICE_PROMPT: >-
+      An adult male voice, around fifty, deep baritone with a smooth, dark, resonant timbre. Speaks slowly and deliberately in a flat, cold, emotionless monotone, with crisp over-precise articulation, slightly drawn-out words and long menacing pauses between phrases. Quiet, controlled, never raised. Sounds like a sinister government agent in a suit: polite on the surface, condescending and faintly contemptuous underneath. Speaks Russian natively with a neutral Moscow accent.
+    WAKE_SAMPLE_DIR: /data/wake-samples
+    WAKE_SAMPLE_MAX: "1000"
+    DEVICE_LOG_DIR: /data/device-logs
+    DEVICE_LOG_KEEP_DAYS: "14"
+    DEVICE_LOG_MAX_MB_PER_DAY: "50"
+    # Live Claude usage for the butler persona, from trmnl-cyberpunk's
+    # /api/stackchan/usage.
+    STACKCHAN_USAGE_URL: https://trmnl.kirillorlov.pro

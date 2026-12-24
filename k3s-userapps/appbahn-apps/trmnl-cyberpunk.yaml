@@ -1,0 +1,87 @@
+# trmnl-cyberpunk's secrets, read from OpenBao by AppBahn's RemoteSecret
+# (External Secrets Operator underneath, the store openbao-store by
+# default). The WebApp reads each property as ${{ deps.<name>.<property> }}.
+#
+# secret/trmnl-cyberpunk: api_key, ics_urls, actualbudget_key,
+# actualbudget_syncid and actualbudget_encryption.
+apiVersion: templates.appbahn.cloud/v1
+kind: RemoteSecret
+metadata:
+  name: trmnl-cyberpunk
+  namespace: appbahn-apps
+spec:
+  key: trmnl-cyberpunk
+---
+# trmnl-cyberpunk's DATA_DIR: the memo written in the web editor, the
+# registered devices and the Claude and Codex logins of /agents.
+# ReadWriteMany (CephFS), so the old and the new pod mount it together and
+# a rollout keeps the app up. Retained when the Volume is deleted.
+apiVersion: templates.appbahn.cloud/v1
+kind: Volume
+metadata:
+  name: trmnl-cyberpunk-data
+  namespace: appbahn-apps
+spec:
+  size: 64Mi
+  accessMode: ReadWriteMany
+---
+# trmnl-cyberpunk, on AppBahn: built by GitImage from the repository's main
+# and rolled out on each new build. It answers at trmnl.kirillorlov.pro, its
+# custom domain, which the device fetches from, and at its own internal URL
+# trmnl-cyberpunk.appbahn-apps.apps.kirillorlov.pro. Its volume
+# holds what the old app's did: the memo, the devices and the /agents
+# logins, copied over while the old app was stopped.
+# Hugin lists it under Apps, from the annotations below.
+# A changed secret or variable rolls it out.
+apiVersion: templates.appbahn.cloud/v1
+kind: WebApp
+metadata:
+  name: trmnl-cyberpunk
+  namespace: appbahn-apps
+spec:
+  source:
+    git:
+      url: https://github.com/DiverOfDark/trmnl-cyberpunk.git
+      branch: main
+      # Rust release build; Kata sizes the VM from the limits.
+      buildResources:
+        requests: { cpu: "2", memory: 2Gi }
+        limits: { cpu: "4", memory: 6Gi }
+  # Stopped until the cutover from trmnl-cyberpunk-appbahn copies its data here: two
+  # would run side by side. The cutover also moves its domain and hugin entry.
+  replicas: 0
+  port: 8080
+  healthCheck:
+    path: /health
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { cpu: "1", memory: 512Mi }
+  mounts:
+    - volume: trmnl-cyberpunk-data
+      path: /data
+  dependencies:
+    trmnl:
+      ref: { kind: RemoteSecret, name: trmnl-cyberpunk }
+  env:
+    LISTEN: 0.0.0.0:8080
+    DATA_DIR: /data
+    RUST_LOG: trmnl_cyberpunk=info
+    BASE_URL: https://trmnl.kirillorlov.pro
+    REFRESH_SECS: "3600"
+    FETCH_INTERVAL_SECS: "300"
+    TZ: Europe/Berlin
+    PROMETHEUS_URL: http://prometheus-kube-prometheus-prometheus.prometheus.svc.cluster.local:9090
+    ALERTMANAGER_URL: http://prometheus-kube-prometheus-alertmanager.prometheus.svc.cluster.local:9093
+    ACTUALBUDGET_URL: https://money-api.kirillorlov.pro/v1/
+    WEATHER_LAT: "52.50"
+    WEATHER_LON: "13.33"
+    WEATHER_TZ: Europe/Berlin
+    TRACKHOUND_BASE_URL: https://trackhound.kirillorlov.pro
+    # Desk screen: contribution heatmap of this GitHub account (public
+    # profile calendar, no token needed).
+    GITHUB_USER: DiverOfDark
+    TRMNL_API_KEY: ${{ deps.trmnl.api_key }}
+    ICS_URLS: ${{ deps.trmnl.ics_urls }}
+    ACTUALBUDGET_KEY: ${{ deps.trmnl.actualbudget_key }}
+    ACTUALBUDGET_SYNC_ID: ${{ deps.trmnl.actualbudget_syncid }}
+    ACTUALBUDGET_PASSWORD: ${{ deps.trmnl.actualbudget_encryption }}
