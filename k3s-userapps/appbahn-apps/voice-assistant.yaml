@@ -40,10 +40,15 @@ spec:
       url: https://github.com/DiverOfDark/stackchan.git
       branch: main
       path: backend
-  # Stopped until the cutover from voice-assistant-appbahn copies its data here: two
-  # would run side by side. The cutover also moves its domain and hugin entry.
-  replicas: 0
   port: 7860
+  domains:
+    - voice-assistant.kirillorlov.pro
+  ingressAnnotations:
+    hugin.dev/enabled: "true"
+    hugin.dev/href: https://voice-assistant.kirillorlov.pro
+    hugin.dev/group: Apps
+    hugin.dev/name: Voice Assistant
+    hugin.dev/pod-selector: app.kubernetes.io/name=voice-assistant
   healthCheck:
     path: /health
   resources:

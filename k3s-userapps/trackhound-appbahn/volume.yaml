@@ -1,9 +1,0 @@
-# trackhound's SQLite database. ReadWriteOnce, so the app runs one pod at
-# a time. Retained when the Volume is deleted.
-apiVersion: templates.appbahn.cloud/v1
-kind: Volume
-metadata:
-  name: data
-  namespace: trackhound-appbahn
-spec:
-  size: 1Gi

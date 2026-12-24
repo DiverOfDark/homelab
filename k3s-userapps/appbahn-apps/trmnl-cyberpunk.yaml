@@ -47,10 +47,17 @@ spec:
       buildResources:
         requests: { cpu: "2", memory: 2Gi }
         limits: { cpu: "4", memory: 6Gi }
-  # Stopped until the cutover from trmnl-cyberpunk-appbahn copies its data here: two
-  # would run side by side. The cutover also moves its domain and hugin entry.
-  replicas: 0
   port: 8080
+  domains:
+    - trmnl.kirillorlov.pro
+  ingressAnnotations:
+    hugin.dev/enabled: "true"
+    hugin.dev/href: https://trmnl.kirillorlov.pro/dashboard.png
+    hugin.dev/group: Apps
+    hugin.dev/name: TRMNL Cyberpunk
+    hugin.dev/icon: https://avatars.githubusercontent.com/u/164423030?s=48&v=4
+    hugin.dev/pod-selector: app.kubernetes.io/name=trmnl-cyberpunk
+    hugin.dev/description: Spectra 6-color e-ink dashboard
   healthCheck:
     path: /health
   resources:

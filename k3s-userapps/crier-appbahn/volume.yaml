@@ -1,9 +1,0 @@
-# crier's SQLite database: which stories it has already posted. Retained
-# when the Volume is deleted.
-apiVersion: templates.appbahn.cloud/v1
-kind: Volume
-metadata:
-  name: data
-  namespace: crier-appbahn
-spec:
-  size: 256Mi
