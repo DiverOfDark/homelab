@@ -409,6 +409,27 @@ patches:
     fwMark: 524288     # 0x80000
     fwMask: 16711680   # 0xff0000
     action: unreachable
+  # "Pod traffic is unmarked" above is not quite true. Cilium stamps the
+  # pod's security identity into skb->mark as (id & 0xffff) << 16 | 0x0f00,
+  # so every identity whose low byte is 0x08 (about 1 in 256 pods) carries
+  # 0x80000 in tailscale's mask. tailscaled's rule 5210 then sends that
+  # pod's packets to the main table: tailnet addresses (100.64/10) leave
+  # through the default route to the internet and come back as ICMP net
+  # unreachable. Seen 2026-12-23: zitadel-db-1 (identity 10760) could not
+  # reach yggdrasil.ts:3900, so its nightly backups failed for 3 days, and
+  # litellm-pg-2 as primary (identity 29704) could not archive WAL until
+  # 16 GB of pg_wal filled its disk and the cluster failed over.
+  # Packets with Cilium's identity magic (0x0f00/0x0f00) look up tailscale's
+  # table 52 first, like unmarked packets do at rule 5270; a miss falls
+  # through to the rules below as before. tailscaled's own packets carry
+  # only 0x80000 and never match this rule.
+  - |-
+    apiVersion: v1alpha1
+    kind: RoutingRuleConfig
+    name: "5205"
+    fwMark: 3840       # 0x0f00
+    fwMask: 3840       # 0x0f00
+    table: "52"
   # Registry pull-through cache via Harbor (k3s-apps/harbor.yaml). One proxy
   # project per upstream (terraform/harbor.tf: harbor_project.<name>), each
   # exposed at harbor.kirillorlov.pro/v2/<project>/<image>. `overridePath:
