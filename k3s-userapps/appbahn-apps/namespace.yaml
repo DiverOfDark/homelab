@@ -1,0 +1,12 @@
+# The AppBahn apps of the homelab, together in one namespace: crier,
+# trmnl-cyberpunk, trackhound and voice-assistant. Each app's objects are in
+# its own file, named after it.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: appbahn-apps
+  labels:
+    # The WebApps' GitImage builds run in Kata with BuildKit privileged
+    # inside the VM (privilegedInSandbox), which the cluster's default
+    # baseline level rejects.
+    pod-security.kubernetes.io/enforce: privileged
