@@ -9,7 +9,7 @@ spec:
   project: default
   source:
     repoURL: https://openbao.github.io/openbao-helm
-    targetRevision: 0.30.8
+    targetRevision: 0.30.9
     chart: openbao
     helm:
       valuesObject:
