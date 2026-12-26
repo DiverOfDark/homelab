@@ -76,7 +76,7 @@ mikrotik_wifi_country: United States
 # container disk.
 mikrotik_mikrodash: 192.168.178.3
 # renovate: datasource=docker depName=ghcr.io/secops-7/mikrodash
-mikrotik_mikrodash_version: "0.9.4"
+mikrotik_mikrodash_version: "0.9.6"
 mikrotik_mikrodash_image: "ghcr.io/secops-7/mikrodash:{{ mikrotik_mikrodash_version }}"
 # The image's own arguments, with port 80 in place of its default 3081 (the
 # container has an address of its own, so nothing else is on that port).
