@@ -77,6 +77,11 @@ jobs:
           xargs -r -a /tmp/store-new /tmp/attic-client/bin/attic push "homelab:$ATTIC_CACHE" \
             || echo "::warning::attic push failed"
 
+  # Talos only. OpenTofu is not applied here: the state lives in git
+  # (terraform/tfstate.sops) and a CI job cannot commit it back, so an apply
+  # here left the committed state behind what really exists. Terraform changes
+  # are applied locally and the new tfstate.sops goes into the same PR;
+  # Validate above still plans every PR and every push.
   apply:
     name: Apply
     concurrency:
@@ -119,12 +124,6 @@ jobs:
           nix develop --command bash -euxo pipefail -c '
             pushd talos
             task apply --yes
-            popd
-
-            pushd terraform
-            task init
-            # --yes answers the Taskfile prompt; -auto-approve answers tofu itself
-            task --yes apply -- -auto-approve
             popd
           '
       # Pushes every store path the job added, also after a failed step. Attic skips
