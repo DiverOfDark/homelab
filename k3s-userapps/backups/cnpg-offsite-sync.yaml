@@ -4,18 +4,20 @@
 # Cluster's own spec.plugins block (yggdrasil-store); a ScheduledBackup's
 # pluginConfiguration.parameters.barmanObjectName is ignored
 # (internal/cnpgi/instance/backup.go builds the config from the Cluster). So
-# the old wasabi/bunny ScheduledBackups only ever wrote to yggdrasil.
+# a ScheduledBackup per off-site store would only ever write to yggdrasil.
 #
-# Instead, mirror s3://cnpg-backups from yggdrasil into the dedicated
-# diverofdark-homelab-cnpg zone on bunny (terraform/bunny.tf), keeping the
-# <ns>/<cluster>/ layout the bunny-store ObjectStore
-# (k3s-objects/cnpg-backup-policy.yaml) points at, so a restore from the
-# off-site copy works through that ObjectStore unchanged.
-# The same mirror goes to Hetzner Object Storage, once per location
-# (terraform/hetzner-object-storage.tf): the two copies there are written
-# independently, so an outage of one location does not hold up the other.
-# Never write into the Velero buckets: Velero's BackupStorageLocation uses their
-# root and goes Unavailable on any unknown top-level directory.
+# Instead, mirror s3://cnpg-backups from yggdrasil to Hetzner Object Storage,
+# once per location (terraform/hetzner-object-storage.tf): the two copies are
+# written independently, so an outage of one location does not hold up the
+# other. Never write into the Velero buckets: Velero's BackupStorageLocation
+# uses their root and goes Unavailable on any unknown top-level directory.
+#
+# To restore from a copy: the buckets keep the <ns>/<cluster>/ layout of
+# yggdrasil-store (k3s-objects/cnpg-backup-policy.yaml). Create an ObjectStore
+# like it in the namespace of the new Cluster, with destinationPath
+# s3://diverofdark-homelab-cnpg-hel1/<ns>/<cluster>/, endpointURL
+# https://hel1.your-objectstorage.com (or the fsn1 bucket and endpoint) and
+# a Secret holding the key pair from OpenBao secret/hetzner/object-storage.
 #
 # `sync` mirrors barman's 30d retention deletions too. Guard: if yggdrasil
 # lists far fewer objects than the destination (e.g. the bucket was wiped),
@@ -66,7 +68,7 @@ spec:
                   echo "source $src: $srcn objects"
                   [ "$srcn" -gt 0 ] || { echo "source empty/unreadable, aborting"; exit 1; }
                   rc=0
-                  for dst in bunny:diverofdark-homelab-cnpg hel:diverofdark-homelab-cnpg-hel1 fsn:diverofdark-homelab-cnpg-fsn1; do
+                  for dst in hel:diverofdark-homelab-cnpg-hel1 fsn:diverofdark-homelab-cnpg-fsn1; do
                     dstn=$(count "$dst"); dstn=${dstn:-0}
                     echo "dest $dst: $dstn objects"
                     if [ "$dstn" -gt 0 ] && [ $((srcn * 2)) -lt "$dstn" ]; then
@@ -86,14 +88,6 @@ spec:
                   valueFrom: {secretKeyRef: {name: backup-s3-credentials, key: yggdrasil_access_key}}
                 - name: RCLONE_CONFIG_YGG_SECRET_ACCESS_KEY
                   valueFrom: {secretKeyRef: {name: backup-s3-credentials, key: yggdrasil_secret_key}}
-                - {name: RCLONE_CONFIG_BUNNY_TYPE, value: s3}
-                - {name: RCLONE_CONFIG_BUNNY_PROVIDER, value: Other}
-                - {name: RCLONE_CONFIG_BUNNY_ENDPOINT, value: "https://de-s3.storage.bunnycdn.com"}
-                - {name: RCLONE_CONFIG_BUNNY_REGION, value: de}
-                - name: RCLONE_CONFIG_BUNNY_ACCESS_KEY_ID
-                  valueFrom: {secretKeyRef: {name: backup-s3-credentials, key: bunny_cnpg_access_key}}
-                - name: RCLONE_CONFIG_BUNNY_SECRET_ACCESS_KEY
-                  valueFrom: {secretKeyRef: {name: backup-s3-credentials, key: bunny_cnpg_secret_key}}
                 - {name: RCLONE_CONFIG_HEL_TYPE, value: s3}
                 - {name: RCLONE_CONFIG_HEL_PROVIDER, value: Other}
                 - {name: RCLONE_CONFIG_HEL_ENDPOINT, value: "https://hel1.your-objectstorage.com"}

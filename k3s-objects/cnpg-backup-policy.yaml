@@ -16,16 +16,17 @@ metadata:
     policies.kyverno.io/category: CloudNativePG
     policies.kyverno.io/description: >-
       For every CloudNativePG Cluster, generate the backup-credential
-      ExternalSecrets and the yggdrasil / bunny ObjectStores, plus
-      the yggdrasil ScheduledBackup, in the same namespace. Only yggdrasil
-      gets a ScheduledBackup: plugin-barman-cloud always backs up to the
-      Cluster's own ObjectStore (yggdrasil-store) and ignores a
-      ScheduledBackup's barmanObjectName. bunny holds off-site copies
-      mirrored by k3s-userapps/backups (cnpg-offsite-sync CronJob) into a dedicated
-      diverofdark-homelab-cnpg zone (NOT the Velero buckets: Velero's
-      BackupStorageLocation goes Unavailable on unknown top-level dirs); its
-      ObjectStore stays for restores. destinationPath is
-      derived from the cluster's namespace and name. The Cluster's own
+      ExternalSecret, the yggdrasil ObjectStore and the yggdrasil
+      ScheduledBackup in the same namespace. plugin-barman-cloud always
+      backs up to the Cluster's own ObjectStore (yggdrasil-store) and
+      ignores a ScheduledBackup's barmanObjectName, so off-site copies are
+      not made here: the cnpg-offsite-sync CronJob (k3s-userapps/backups)
+      mirrors the yggdrasil bucket to Hetzner Object Storage. No ObjectStore
+      is generated for those copies, because that would put the Hetzner key,
+      which can also delete the Velero backups, into every database
+      namespace; cnpg-offsite-sync.yaml says how to restore from them.
+      destinationPath is derived from the cluster's namespace and name. The
+      Cluster's own
       spec.plugins block (isWALArchiver + WAL archive target) is injected by
       the cnpg-wal-archiver MutatingPolicy.
 spec:
@@ -50,7 +51,7 @@ spec:
         resources: ["clusters"]
   # A Cluster whose WAL archiver writes to an ObjectStore of its own, such as
   # an AppBahn Postgres with its backup slot filled, backs up there on its
-  # own ScheduledBackup: no yggdrasil/bunny targets for it. A Cluster without
+  # own ScheduledBackup: no yggdrasil targets for it. A Cluster without
   # the plugin gets yggdrasil-store from cnpg-wal-archiver, so it matches.
   matchConditions:
     - name: archives-to-yggdrasil
@@ -157,63 +158,3 @@ spec:
               name: barman-cloud.cloudnative-pg.io
               parameters:
                 barmanObjectName: yggdrasil-store
-          ---
-          # --- bunny (cloud S3) ---
-          apiVersion: external-secrets.io/v1
-          kind: ExternalSecret
-          metadata:
-            name: cnpg-backup-bunny-creds
-            namespace: (( variables.ns ))
-            ownerReferences:
-              - apiVersion: postgresql.cnpg.io/v1
-                kind: Cluster
-                name: (( variables.name ))
-                uid: (( variables.uid ))
-          spec:
-            secretStoreRef:
-              name: openbao-store
-              kind: ClusterSecretStore
-            refreshInterval: "1h"
-            target:
-              name: cnpg-backup-bunny-creds
-              creationPolicy: Owner
-              deletionPolicy: Retain
-              template:
-                type: Opaque  # see cnpg-backup-yggdrasil-creds
-            data:
-              - secretKey: ACCESS_KEY_ID
-                remoteRef:
-                  key: bunny/storage-cnpg
-                  property: access_key
-              - secretKey: ACCESS_SECRET_KEY
-                remoteRef:
-                  key: bunny/storage-cnpg
-                  property: secret_key
-          ---
-          apiVersion: barmancloud.cnpg.io/v1
-          kind: ObjectStore
-          metadata:
-            name: bunny-store
-            namespace: (( variables.ns ))
-            ownerReferences:
-              - apiVersion: postgresql.cnpg.io/v1
-                kind: Cluster
-                name: (( variables.name ))
-                uid: (( variables.uid ))
-          spec:
-            configuration:
-              destinationPath: "s3://diverofdark-homelab-cnpg/(( variables.ns ))/(( variables.name ))/"
-              endpointURL: https://de-s3.storage.bunnycdn.com
-              s3Credentials:
-                accessKeyId:
-                  name: cnpg-backup-bunny-creds
-                  key: ACCESS_KEY_ID
-                secretAccessKey:
-                  name: cnpg-backup-bunny-creds
-                  key: ACCESS_SECRET_KEY
-              wal:
-                compression: gzip
-                maxParallel: 2
-              data:
-                compression: gzip
-            retentionPolicy: "30d"

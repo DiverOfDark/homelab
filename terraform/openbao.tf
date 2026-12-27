@@ -26,13 +26,6 @@ ephemeral "vault_kv_secret_v2" "cloudflare" {
   name  = "cloudflare"
 }
 
-# Bunny.net API key from OpenBao (ephemeral — only feeds the provider config)
-# Expected keys: api_key
-ephemeral "vault_kv_secret_v2" "bunny" {
-  mount = "secret"
-  name  = "bunny"
-}
-
 # OpenBao backup read-only policy and role
 resource "vault_policy" "openbao_backup" {
   name   = "openbao-backup-policy"
