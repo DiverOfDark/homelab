@@ -13,7 +13,7 @@ mikrotik_wan_interface: ether1
 # resolving when the container is down.
 mikrotik_pihole: 192.168.178.2
 # renovate: datasource=docker depName=pihole/pihole
-mikrotik_pihole_version: "2026.11.0"
+mikrotik_pihole_version: "2026.12.0"
 mikrotik_pihole_image: "pihole/pihole:{{ mikrotik_pihole_version }}"
 # Settings given through the environment are fixed: the web UI shows them
 # read-only. Local DNS records are not here on purpose, external-dns writes
