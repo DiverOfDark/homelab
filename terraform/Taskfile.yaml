@@ -10,8 +10,9 @@ version: "3"
 #
 # Prefer `task tofu:plan` / `task tofu:apply` — they handle decrypt + re-encrypt.
 #
-# CI only plans (.github/workflows/homelab.yml). Apply from a local dev shell
-# and commit the updated tfstate.sops in the same PR as the change.
+# CI only plans (.github/workflows/homelab.yml) and fails when the plan is not
+# empty. Apply from a local dev shell and commit the updated tfstate.sops in
+# the same PR as the change.
 
 tasks:
   init:

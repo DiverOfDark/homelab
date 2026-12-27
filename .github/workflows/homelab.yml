@@ -60,9 +60,20 @@ jobs:
 
             pushd terraform
             task init
-            task plan -- -lock=false
+            # -detailed-exitcode: 0 = nothing to change, 2 = changes, 1 = error.
+            # task -x passes that code through.
+            rc=0
+            task -x plan -- -lock=false -detailed-exitcode || rc=$?
             # Restore tfstate.sops (plan re-encrypts with a new nonce)
             git checkout -- tfstate.sops 2>/dev/null || true
+            # Nothing applies OpenTofu from CI (see the Apply job), so a plan
+            # with changes means the change was not applied locally, or its
+            # tfstate.sops was not committed.
+            if [ "$rc" = 2 ]; then
+              echo "::error title=OpenTofu plan is not empty::Apply it locally (task apply in terraform/) and commit the updated terraform/tfstate.sops."
+              exit 1
+            fi
+            [ "$rc" = 0 ] || exit "$rc"
             popd
           '
       # Pushes every store path the job added, also after a failed step. Attic skips
