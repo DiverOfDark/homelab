@@ -225,36 +225,6 @@ spec:
                   remoteRef:
                     key: velero
                     property: secret_key
-          - apiVersion: external-secrets.io/v1
-            kind: ExternalSecret
-            metadata:
-              name: "velero-bunny-secret"
-              namespace: velero
-            spec:
-              secretStoreRef:
-                name: openbao-store
-                kind: ClusterSecretStore
-              refreshInterval: "1h"
-              target:
-                name: velero-bunny-credentials
-                creationPolicy: 'Owner'
-                deletionPolicy: "Retain"
-                template:
-                  type: Opaque
-                  data:
-                    cloud: |
-                      [default]
-                      aws_access_key_id={{`{{ .access_key }}`}}
-                      aws_secret_access_key={{`{{ .secret_key }}`}}
-              data:
-                - secretKey: access_key
-                  remoteRef:
-                    key: bunny/storage
-                    property: access_key
-                - secretKey: secret_key
-                  remoteRef:
-                    key: bunny/storage
-                    property: secret_key
           # Hetzner Object Storage (terraform/hetzner-object-storage.tf): the key
           # pair is made by hand in the Hetzner Console and stored in OpenBao.
           - apiVersion: external-secrets.io/v1
@@ -315,19 +285,9 @@ spec:
               s3ForcePathStyle: true
               s3Url: http://yggdrasil.ts.kirillorlov.pro:3900/
               checksumAlgorithm: ""
-          - name: bunny
-            provider: aws
-            bucket: diverofdark-homelab-backups
-            credential:
-              name: velero-bunny-credentials
-              key: cloud
-            config:
-              region: de
-              s3ForcePathStyle: true
-              s3Url: https://de-s3.storage.bunnycdn.com
-          # Off-site copy on Hetzner Object Storage, replacing bunny once it has
-          # proven itself. Written to hel1; the hetzner-offsite-mirror CronJob
-          # (k3s-userapps/backups) keeps a second copy in fsn1.
+          # Off-site copy on Hetzner Object Storage. Written to hel1; the
+          # hetzner-offsite-mirror CronJob (k3s-userapps/backups) keeps a second
+          # copy in fsn1.
           - name: hetzner
             provider: aws
             bucket: diverofdark-homelab-velero-hel1
@@ -349,16 +309,6 @@ spec:
               region: us-east-1
               s3ForcePathStyle: true
               s3Url: http://yggdrasil.ts.kirillorlov.pro:3900/
-          - name: bunny
-            provider: aws
-            bucket: diverofdark-homelab-backups
-            credential:
-              name: velero-bunny-credentials
-              key: cloud
-            config:
-              region: de
-              s3ForcePathStyle: true
-              s3Url: https://de-s3.storage.bunnycdn.com
           - name: hetzner
             provider: aws
             bucket: diverofdark-homelab-velero-hel1
@@ -407,38 +357,10 @@ spec:
                   app.kubernetes.io/managed-by: ""
                   app.kubernetes.io/name: ""
                   argocd.argoproj.io/instance: ""
-          talos-bunny:
-            disabled: false
-            schedule: "0 12 * * *" ## 12 hour after yggdrasil backup
-            template:
-              storageLocation: bunny
-              volumeSnapshotLocations:
-               - bunny
-              ttl: "240h"
-              excludedNamespaces:
-                - github-runner
-                # Data-mover pods/PVCs of a concurrent run vanish mid-backup
-                # and turn it PartiallyFailed; everything else here is in git.
-                - velero
-              snapshotVolumes: true
-              snapshotMoveData: true
-              defaultVolumesToFsBackup: true
-              itemOperationTimeout: "4h"
-              resourcePolicy:
-                kind: configmap
-                name: resource-policy-configmap
-              uploaderConfig:
-                parallelFilesUpload: 10
-              metadata:
-                labels:
-                  app.kubernetes.io/instance: ""
-                  app.kubernetes.io/managed-by: ""
-                  app.kubernetes.io/name: ""
-                  argocd.argoproj.io/instance: ""
           talos-hetzner:
             disabled: false
-            # After the bunny run (12:00) and well before the yggdrasil run
-            # (00:00). hetzner-offsite-mirror copies the result at 20:00.
+            # Well clear of the yggdrasil run (00:00).
+            # hetzner-offsite-mirror copies the result at 20:00.
             schedule: "0 16 * * *"
             template:
               storageLocation: hetzner

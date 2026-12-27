@@ -19,8 +19,8 @@ spec:
       database: harbor
       owner: harbor
   # WAL archiving target. The cnpg-backup-policy Kyverno policy generates the
-  # yggdrasil/bunny ObjectStores, backup-credential ExternalSecrets and
-  # ScheduledBackups in this namespace, but each Cluster must still declare its
+  # yggdrasil ObjectStore, backup-credential ExternalSecret and
+  # ScheduledBackup in this namespace, but each Cluster must still declare its
   # own plugin block (see k3s-objects/cnpg-backup-policy.yaml).
   plugins:
     - name: barman-cloud.cloudnative-pg.io

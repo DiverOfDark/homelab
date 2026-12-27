@@ -13,10 +13,6 @@ terraform {
       source  = "hashicorp/vault"
       version = "5.14.0"
     }
-    bunnynet = {
-      source  = "registry.terraform.io/BunnyWay/bunnynet"
-      version = "0.21.1"
-    }
     harbor = {
       source  = "goharbor/harbor"
       version = "~> 3.10"
