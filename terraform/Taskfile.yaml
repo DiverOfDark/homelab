@@ -9,6 +9,9 @@ version: "3"
 # The nix dev shell tries to export SOPS_AGE_KEY (works in CI and locally if bao is logged in).
 #
 # Prefer `task tofu:plan` / `task tofu:apply` — they handle decrypt + re-encrypt.
+#
+# CI only plans (.github/workflows/homelab.yml). Apply from a local dev shell
+# and commit the updated tfstate.sops in the same PR as the change.
 
 tasks:
   init:
