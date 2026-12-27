@@ -1,0 +1,13 @@
+# The AppBahn project of the homelab's apps. Its one environment, prod, is
+# the namespace appbahn-apps: AppBahn's controller adopts the namespace and
+# labels it with the project and the environment, so the UI shows the apps
+# under the project. The deletion policy is the default, Orphan: removing
+# the environment or deleting the project keeps the namespace and its apps.
+apiVersion: appbahn.cloud/v1alpha1
+kind: Project
+metadata:
+  name: homelab
+spec:
+  environments:
+    - name: prod
+      targets: [{ namespace: appbahn-apps }]

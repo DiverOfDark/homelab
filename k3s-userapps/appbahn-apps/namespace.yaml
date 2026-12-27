@@ -1,6 +1,8 @@
 # The AppBahn apps of the homelab, together in one namespace: crier,
 # trmnl-cyberpunk, trackhound and voice-assistant. Each app's objects are in
-# its own file, named after it.
+# its own file, named after it. It is the prod environment of the AppBahn
+# project homelab (project.yaml), whose controller adds the project's labels;
+# they stay out of this file, as only the controller may set them.
 apiVersion: v1
 kind: Namespace
 metadata:
