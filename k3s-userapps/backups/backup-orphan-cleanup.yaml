@@ -74,7 +74,7 @@ spec:
                 - {name: tools, mountPath: /tools}
           containers:
             - name: cleanup
-              image: alpine/k8s:1.37.4
+              image: alpine/k8s:1.38.0
               securityContext:
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true
