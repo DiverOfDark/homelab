@@ -12,7 +12,7 @@ VCPUS=${VCPUS:-16}
 MEMORY_GIB=${MEMORY_GIB:-20}
 # Thin: the file takes what the guest has written, and the role's fstrim after each job
 # gives freed blocks back (discard=unmap below).
-DISK_GIB=${DISK_GIB:-80}
+DISK_GIB=${DISK_GIB:-150}
 # Fixed, so the DHCP reservation below and ansible's inventory can name the address.
 MAC=52:54:00:71:75:61
 IP=192.168.122.10

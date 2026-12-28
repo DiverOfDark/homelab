@@ -25,5 +25,5 @@ github_runner_ci_reports_secret_access_key: "{{ lookup('env', 'GITHUB_RUNNER_CI_
 
 # The jobs' Nix store is kept between jobs up to this size and removed whole above it. A
 # full check job of appbahn-dev fills 28 GiB of store and about as much again outside it,
-# on the VM's 80 GiB disk.
-github_runner_nix_store_max_gib: 35
+# on the VM's 150 GiB disk.
+github_runner_nix_store_max_gib: 70
