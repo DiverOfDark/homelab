@@ -149,6 +149,11 @@ the workstation is off, the cluster and its upgrades do not notice.
   runner container next to it, as in a pod of the `dind-sidecar` profile, with
   `/dev/kvm`. The runner ends after its job (`run.sh --once`), the script
   removes the containers and volumes, and systemd starts the next one.
+- **The Nix store stays.** The volume `gha-nix` keeps `/nix/store` and its
+  database between jobs, so a job downloads only what the one before did not
+  have: the binary cache is reached over the tailnet at 35 to 50 MB/s, and a
+  check job's store is 28 GiB. Above 35 GiB the volume is removed whole.
+  `docker volume rm gha-nix` between jobs is always safe.
 - **Cluster services.** The jobs name the binary cache and the object store by
   their `*.svc.cluster.local` names. The VM accepts the tailnet's routes
   (`--accept-routes`), which carry the service network, and docker gives the

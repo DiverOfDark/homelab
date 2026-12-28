@@ -3,16 +3,38 @@
 # `dind-sidecar` profile does (k3s-userapps/github-runner/values/dind-sidecar.yaml): a
 # privileged dind container and the runner next to it, sharing the docker socket, the
 # work directory and the network, so ports the job publishes on 127.0.0.1 are reachable
-# from its steps. Everything a job leaves is removed before the next one.
+# from its steps. Everything a job leaves is removed before the next one, except its Nix
+# store: the next job downloads only the paths this one did not have.
 set -uo pipefail
 
 runner_image={{ github_runner_image }}
 dind_image={{ github_runner_dind_image }}
 volumes=(gha-work gha-sock gha-externals gha-docker)
 
+# The store volume keeps /nix/store and its database, and nothing else of an install: the
+# job installs Nix into a new container, and the installer refuses a /nix that holds the
+# receipt of an earlier install. A store above the limit is removed whole: the next job
+# then starts from the binary cache, as a job in the cluster does. So is one the prune
+# failed on. Removing it by hand (`docker volume rm gha-nix`, between jobs) is always safe.
+keep_nix_store() {
+  docker volume inspect gha-nix >/dev/null 2>&1 || return 0
+  local used
+  used=$(du -sx --block-size=1G "$(docker volume inspect --format '{% raw %}{{ .Mountpoint }}{% endraw %}' gha-nix)" | cut -f1)
+  if [ "$used" -le {{ github_runner_nix_store_max_gib }} ] && docker run --rm --user 0 --volume gha-nix:/nix "$runner_image" bash -ec '
+      shopt -s dotglob nullglob
+      for entry in /nix/* /nix/var/* /nix/var/nix/*; do
+        case $entry in /nix/store | /nix/var | /nix/var/nix | /nix/var/nix/db) ;; *) rm -rf "$entry" ;; esac
+      done'; then
+    return 0
+  fi
+  echo "removing the Nix store volume (${used} GiB)" >&2
+  docker volume rm --force gha-nix >/dev/null
+}
+
 cleanup() {
   docker rm --force --volumes gha-runner gha-dind >/dev/null 2>&1
   docker volume rm --force "${volumes[@]}" >/dev/null 2>&1
+  keep_nix_store
   # Gives the blocks the job freed back to the host's disk, and the memory its files
   # were cached in back to the host (the VM's balloon reports free pages).
   fstrim / || true
@@ -63,6 +85,7 @@ docker run --name gha-runner \
   --env RUNNER_WAIT_FOR_DOCKER_IN_SECONDS=120 \
   --volume gha-work:/home/runner/_work \
   --volume gha-sock:/var/run \
+  --volume gha-nix:/nix \
   --volume /etc/github-runner/registration:/registration:ro \
   "$runner_image" bash -ec \
   'cp /registration/.runner /registration/.credentials /registration/.credentials_rsaparams . && exec ./run.sh --once'
