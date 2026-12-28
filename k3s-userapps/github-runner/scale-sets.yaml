@@ -16,6 +16,15 @@
 # `runs-on:` label. Both must stay as they are for the existing entries: renaming either one
 # creates a new scale set next to the old one instead of replacing it.
 #
+# `cpuRequest` (optional) is how the heavy scale sets share asgard. Each scale set's maxRunners
+# only caps that one repo, so appbahn-dev and gitimage together started 6 e2e clusters on 12
+# threads, and both pipelines failed under the load. The value becomes the runner pod's CPU
+# request (pod-level, so it covers the dind sidecar too), and the scheduler does the counting:
+# a runner pod that does not fit stays Pending and its job waits in GitHub's queue. asgard has
+# about 6.5 CPUs not requested by anything else, so with 3 for appbahn-dev and 1500m for
+# gitimage that is 2 appbahn-dev runners, or 4 gitimage, or 1 + 2. More requests from other
+# pods on asgard mean fewer runners at once, never more.
+#
 # Adding a repo: add an entry here and the repo's `runs-on: <scaleSet>`.
 apiVersion: argoproj.io/v1alpha1
 kind: ApplicationSet
@@ -66,6 +75,7 @@ spec:
             scaleSet: appbahn-dev
             profile: dind-sidecar
             maxRunners: 2
+            cpuRequest: "3"
 
           # One runner at a time: each card's build is a 10 GB+ CUDA image on asgard's SATA SSD,
           # which it shares with etcd. The matrix runs serially rather than tripling the I/O.
@@ -83,6 +93,7 @@ spec:
             scaleSet: gitimage-e2e
             profile: dind-sidecar
             maxRunners: 4
+            cpuRequest: 1500m
   template:
     metadata:
       name: "{{ .app }}"
@@ -105,13 +116,20 @@ spec:
               githubConfigUrl: "{{ .repo }}"
               runnerScaleSetName: "{{ .scaleSet }}"
               maxRunners: {{ .maxRunners }}
-              {{- if hasKey . "hook" }}
+              {{- if or (hasKey . "hook") (hasKey . "cpuRequest") }}
               template:
                 spec:
+                  {{- if hasKey . "cpuRequest" }}
+                  resources:
+                    requests:
+                      cpu: "{{ .cpuRequest }}"
+                  {{- end }}
+                  {{- if hasKey . "hook" }}
                   volumes:
                     - name: hook-extension
                       configMap:
                         name: "{{ .hook }}"
+                  {{- end }}
               {{- end }}
         - repoURL: https://github.com/DiverOfDark/homelab.git
           targetRevision: HEAD
