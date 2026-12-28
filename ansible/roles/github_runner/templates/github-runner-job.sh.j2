@@ -45,6 +45,13 @@ trap cleanup EXIT
 trap 'exit 143' TERM INT
 cleanup
 
+# `touch /etc/github-runner/paused` takes the runner out of rotation after its running
+# job, without ending that job; removing the file brings it back within a minute.
+if [ -e /etc/github-runner/paused ]; then
+  sleep 60
+  exit 0
+fi
+
 if [ ! -e /etc/github-runner/registration/.runner ]; then
   echo "not registered yet: run the playbook with GITHUB_RUNNER_REGISTRATION_TOKEN" >&2
   sleep 60

@@ -174,6 +174,7 @@ Day 2, on the workstation:
 
 ```sh
 virsh -c qemu:///system shutdown quasar-runner   # free its CPU and memory; ends a running job
+ssh -p 22320 diverofdark@192.168.122.10 sudo touch /etc/github-runner/paused   # no new jobs; the running one ends by itself (rm to resume)
 virsh -c qemu:///system start quasar-runner
 ssh -p 22320 diverofdark@192.168.122.10 journalctl -fu github-runner
 ```
