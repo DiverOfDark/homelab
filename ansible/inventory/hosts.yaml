@@ -67,6 +67,23 @@ all:
           # into cluster I/O. zram is the primary swap; /swapfile is only an
           # emergency overflow (see roles/base/tasks/swap.yaml).
           swap_use_zram: true
+        quasar-runner:
+          # VM on the workstation (quasar), on libvirt's NAT network: reachable from
+          # quasar only, and only while quasar is on. Created by
+          # roles/github_runner/create-vm.sh.
+          ansible_host: 192.168.122.10
+          ansible_port: 22320
+          ansible_user: diverofdark
+          ansible_become: true
+          # The jobs reach the cluster's services (binary cache, object store, DNS)
+          # through the service route the home nodes advertise.
+          tailscale_extra_args: "--accept-dns=false --accept-routes"
+          # Docker forwards for the jobs' containers.
+          nftables_forward_policy: accept
+    # GitHub Actions runners outside the cluster.
+    github_runners:
+      hosts:
+        quasar-runner:
     # Hosts running the hermes-agent stack (caddy + dashboard user unit).
     hermes_vms:
       vars:

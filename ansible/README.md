@@ -133,6 +133,51 @@ kubectl get vmi freya -n kubevirt-vms -o jsonpath='{.status.conditions}' | jq
 virtctl migrate freya -n kubevirt-vms
 ```
 
+## quasar-runner (GitHub Actions runner VM on the workstation)
+
+`quasar-runner` is a Debian VM in the workstation's libvirt (16 vCPUs, 20 GiB, an
+80 GiB thin disk) that runs appbahn-dev's CI jobs next to the cluster's runners
+(`k3s-userapps/github-runner/scale-sets.yaml`). It is not a cluster node: while
+the workstation is off, the cluster and its upgrades do not notice.
+
+- **Same label.** The runner is registered with the label `appbahn-dev`, the
+  scale set's name. GitHub gives a queued job to whichever runner is free, so
+  the workflows name nothing new, and jobs wait for the cluster's runners while
+  the VM is off.
+- **One job per start.** `github-runner.service` runs
+  `/usr/local/sbin/github-runner-job`: a privileged dind container and the
+  runner container next to it, as in a pod of the `dind-sidecar` profile, with
+  `/dev/kvm`. The runner ends after its job (`run.sh --once`), the script
+  removes the containers and volumes, and systemd starts the next one.
+- **Cluster services.** The jobs name the binary cache and the object store by
+  their `*.svc.cluster.local` names. The VM accepts the tailnet's routes
+  (`--accept-routes`), which carry the service network, and docker gives the
+  jobs' containers the cluster's CoreDNS as resolver.
+- **Secrets.** `/etc/github-runner/env` holds what the runner pods get from the
+  Secrets `attic-ci` and `ci-reports`; `task ansible:deploy` reads them from the
+  cluster. `/etc/github-runner/registration` holds the runner's own
+  credentials. A job can read both, as it can in a runner pod.
+
+Create it (once, on the workstation), then configure it:
+
+```sh
+ansible/roles/github_runner/create-vm.sh
+task ansible:deploy -- --limit quasar-runner
+```
+
+Day 2, on the workstation:
+
+```sh
+virsh -c qemu:///system shutdown quasar-runner   # free its CPU and memory; ends a running job
+virsh -c qemu:///system start quasar-runner
+ssh -p 22320 diverofdark@192.168.122.10 journalctl -fu github-runner
+```
+
+The VM starts with the workstation (`virsh autostart`). GitHub removes a runner
+that was offline for 14 days: delete the files in
+`/etc/github-runner/registration` and run the playbook again, which registers
+it anew.
+
 ## MikroTik (hAP be³, the LAN router at 192.168.178.1)
 
 `playbooks/mikrotik.yaml` + `roles/mikrotik` configure the router through its

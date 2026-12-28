@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# Managed by ansible (roles/github_runner). Runs one job the way a pod of the cluster's
+# `dind-sidecar` profile does (k3s-userapps/github-runner/values/dind-sidecar.yaml): a
+# privileged dind container and the runner next to it, sharing the docker socket, the
+# work directory and the network, so ports the job publishes on 127.0.0.1 are reachable
+# from its steps. Everything a job leaves is removed before the next one.
+set -uo pipefail
+
+runner_image={{ github_runner_image }}
+dind_image={{ github_runner_dind_image }}
+volumes=(gha-work gha-sock gha-externals gha-docker)
+
+cleanup() {
+  docker rm --force --volumes gha-runner gha-dind >/dev/null 2>&1
+  docker volume rm --force "${volumes[@]}" >/dev/null 2>&1
+  # Gives the blocks the job freed back to the host's disk.
+  fstrim / || true
+}
+trap cleanup EXIT
+trap 'exit 143' TERM INT
+cleanup
+
+if [ ! -e /etc/github-runner/registration/.runner ]; then
+  echo "not registered yet: run the playbook with GITHUB_RUNNER_REGISTRATION_TOKEN" >&2
+  sleep 60
+  exit 1
+fi
+
+set -e
+# A failed pull is no reason to stop while an earlier copy of the image is there.
+docker pull --quiet "$runner_image" || docker image inspect "$runner_image" >/dev/null
+docker pull --quiet "$dind_image" || docker image inspect "$dind_image" >/dev/null
+
+# The work directory belongs to the runner's user; the dind container mounts it too.
+docker run --rm --user 0 \
+  --volume gha-work:/work --volume gha-externals:/externals \
+  "$runner_image" bash -ec 'chmod 0777 /work; cp -r /home/runner/externals/. /externals/'
+
+docker run --detach --name gha-dind --privileged \
+  --volume gha-work:/home/runner/_work \
+  --volume gha-sock:/var/run \
+  --volume gha-externals:/home/runner/externals \
+  --volume gha-docker:/var/lib/docker \
+  --volume /lib/modules:/lib/modules:ro \
+  "$dind_image" dockerd --host=unix:///var/run/docker.sock --group=123 >/dev/null
+
+for _ in $(seq 1 60); do
+  docker exec gha-dind docker info >/dev/null 2>&1 && break
+  sleep 2
+done
+docker exec gha-dind docker info >/dev/null
+
+# `--once`: the runner ends after its job. The registration is copied in, read-only for
+# the job, so a job cannot change it for the ones after.
+docker run --name gha-runner \
+  --network container:gha-dind \
+  --device /dev/kvm \
+  --env-file /etc/github-runner/env \
+  --env DOCKER_HOST=unix:///var/run/docker.sock \
+  --env RUNNER_WAIT_FOR_DOCKER_IN_SECONDS=120 \
+  --volume gha-work:/home/runner/_work \
+  --volume gha-sock:/var/run \
+  --volume /etc/github-runner/registration:/registration:ro \
+  "$runner_image" bash -ec \
+  'cp /registration/.runner /registration/.credentials /registration/.credentials_rsaparams . && exec ./run.sh --once'

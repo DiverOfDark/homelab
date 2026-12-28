@@ -27,7 +27,7 @@ table inet filter {
   }
 
   chain forward {
-    type filter hook forward priority filter; policy drop;
+    type filter hook forward priority filter; policy {{ nftables_forward_policy }};
   }
 
   chain output {

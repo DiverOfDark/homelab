@@ -1,0 +1,145 @@
+---
+- name: Install docker
+  ansible.builtin.apt:
+    name:
+      - docker.io
+      - docker-cli
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Configure docker
+  ansible.builtin.copy:
+    dest: /etc/docker/daemon.json
+    content: |
+      {
+        "dns": ["{{ github_runner_dns }}"]
+      }
+    mode: "0644"
+  notify: Restart docker
+
+# The base role's nftables.conf starts with `flush ruleset`, which also removes the
+# rules docker keeps for its networks: every load of it restarts docker, which writes
+# them again. At boot docker is not running yet and nothing happens.
+- name: Create the nftables unit's drop-in directory
+  ansible.builtin.file:
+    path: /etc/systemd/system/nftables.service.d
+    state: directory
+    mode: "0755"
+
+- name: Restart docker after nftables loads its rules
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/nftables.service.d/docker.conf
+    content: |
+      [Service]
+      ExecStartPost=-/usr/bin/systemctl --no-block try-restart docker.service
+      ExecReload=-/usr/bin/systemctl --no-block try-restart docker.service
+    mode: "0644"
+  register: github_runner_nftables_dropin
+
+# The jobs run as the image's unprivileged `runner` user and start QEMU VMs: the cluster
+# hands /dev/kvm out with mode 0666 too (KubeVirt's device plugin).
+- name: Let every user open /dev/kvm
+  ansible.builtin.copy:
+    dest: /etc/udev/rules.d/65-kvm.rules
+    content: |
+      KERNEL=="kvm", MODE="0666"
+    mode: "0644"
+  register: github_runner_kvm_rule
+
+- name: Apply the /dev/kvm rule
+  ansible.builtin.shell: udevadm control --reload && udevadm trigger --name-match=kvm
+  when: github_runner_kvm_rule is changed
+  changed_when: true
+
+# Before anything below notifies the runner's unit, which does not exist yet on a new host.
+- name: Apply docker's config before the first registration
+  ansible.builtin.meta: flush_handlers
+
+- name: Create the runner's config directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner }}"
+    mode: "0700"
+  loop:
+    - { path: /etc/github-runner, owner: root }
+    # uid of the image's `runner` user, which reads its registration from here.
+    - { path: /etc/github-runner/registration, owner: "1001" }
+
+- name: Write the jobs' env
+  ansible.builtin.copy:
+    dest: /etc/github-runner/env
+    content: |
+      ATTIC_TOKEN={{ github_runner_attic_token }}
+      CI_REPORTS_ACCESS_KEY_ID={{ github_runner_ci_reports_access_key_id }}
+      CI_REPORTS_SECRET_ACCESS_KEY={{ github_runner_ci_reports_secret_access_key }}
+    mode: "0600"
+  when: >-
+    github_runner_attic_token | length > 0 or
+    github_runner_ci_reports_access_key_id | length > 0 or
+    github_runner_ci_reports_secret_access_key | length > 0
+  no_log: true
+  notify: Restart github-runner
+
+- name: Ensure the jobs' env file exists
+  ansible.builtin.copy:
+    dest: /etc/github-runner/env
+    content: ""
+    mode: "0600"
+    force: false
+
+- name: Check for a registration
+  ansible.builtin.stat:
+    path: /etc/github-runner/registration/.runner
+  register: github_runner_registration
+
+# Registered once, as a runner that stays registered: its credentials are for this runner
+# alone, so the VM holds no token that could register others. `--disableupdate`: a new
+# runner version comes with the image, as in the cluster. GitHub drops a runner that was
+# offline for 14 days; delete the directory's files and run this again with a token then.
+- name: Register the runner
+  ansible.builtin.command:
+    argv:
+      - docker
+      - run
+      - --rm
+      - --volume=/etc/github-runner/registration:/registration
+      - "{{ github_runner_image }}"
+      - bash
+      - -ec
+      - >-
+        ./config.sh --unattended --replace --disableupdate --no-default-labels
+        --url "https://github.com/{{ github_runner_repo }}"
+        --token "{{ github_runner_registration_token }}"
+        --name "{{ github_runner_name }}"
+        --labels "{{ github_runner_labels }}"
+        && cp .runner .credentials .credentials_rsaparams /registration/
+  when:
+    - not github_runner_registration.stat.exists
+    - github_runner_registration_token | length > 0
+  no_log: true
+  notify: Restart github-runner
+
+- name: Install the script that runs one job
+  ansible.builtin.template:
+    src: github-runner-job.sh.j2
+    dest: /usr/local/sbin/github-runner-job
+    mode: "0755"
+  notify: Restart github-runner
+
+- name: Install the runner's unit
+  ansible.builtin.copy:
+    src: github-runner.service
+    dest: /etc/systemd/system/github-runner.service
+    mode: "0644"
+  register: github_runner_unit
+  notify: Restart github-runner
+
+- name: Enable the runner
+  ansible.builtin.systemd_service:
+    name: github-runner.service
+    enabled: true
+    state: started
+    daemon_reload: "{{ github_runner_unit is changed or github_runner_nftables_dropin is changed }}"
+  ignore_errors: "{{ ansible_check_mode }}"

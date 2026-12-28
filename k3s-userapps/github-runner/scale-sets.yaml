@@ -61,6 +61,8 @@ spec:
           # k3s cluster for e2e, in a daemon no other job shares. That cluster is a
           # 12-vCPU QEMU VM, and every runner lands on asgard (12 cores): three VMs at
           # once starved each other until their API servers stopped answering.
+          # A runner outside the cluster answers to the same label: the VM quasar-runner
+          # on the workstation (ansible/README.md), one more job at a time while it is on.
           - app: github-runner-appbahn-dev
             repo: https://github.com/DiverOfDark/appbahn-dev
             scaleSet: appbahn-dev

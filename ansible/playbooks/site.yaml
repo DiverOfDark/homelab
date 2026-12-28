@@ -51,3 +51,8 @@
   hosts: hermes_vms
   roles:
     - hermes
+
+- name: GitHub Actions runners outside the cluster (quasar-runner)
+  hosts: github_runners
+  roles:
+    - github_runner

@@ -1,0 +1,24 @@
+# The repository the runner serves and the `runs-on:` label it answers to: the same label
+# as the cluster's scale set (k3s-userapps/github-runner/scale-sets.yaml), so a job goes to
+# whichever of the two is free and waits for the cluster's runners while this VM is off.
+github_runner_repo: DiverOfDark/appbahn-dev
+github_runner_labels: appbahn-dev
+github_runner_name: "{{ inventory_hostname }}"
+
+# The images of the scale set's `dind-sidecar` profile, pulled before every job.
+github_runner_image: ghcr.io/actions/actions-runner:latest
+github_runner_dind_image: docker:dind
+
+# What the jobs' containers resolve names with: the cluster's CoreDNS, reached over the
+# tailnet's route to the service network. The jobs name the binary cache and the object
+# store by their `*.svc.cluster.local` names.
+github_runner_dns: 10.96.0.10
+
+# A registration token for the repository, valid for an hour; only used while the VM has
+# no registration yet. Empty: registration is skipped.
+github_runner_registration_token: "{{ lookup('env', 'GITHUB_RUNNER_REGISTRATION_TOKEN') }}"
+# The env the scale set's runner pods get from the Secrets `attic-ci` and `ci-reports`.
+# With all three empty the env file is left as it is.
+github_runner_attic_token: "{{ lookup('env', 'GITHUB_RUNNER_ATTIC_TOKEN') }}"
+github_runner_ci_reports_access_key_id: "{{ lookup('env', 'GITHUB_RUNNER_CI_REPORTS_ACCESS_KEY_ID') }}"
+github_runner_ci_reports_secret_access_key: "{{ lookup('env', 'GITHUB_RUNNER_CI_REPORTS_SECRET_ACCESS_KEY') }}"
