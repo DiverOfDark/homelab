@@ -13,8 +13,11 @@ volumes=(gha-work gha-sock gha-externals gha-docker)
 cleanup() {
   docker rm --force --volumes gha-runner gha-dind >/dev/null 2>&1
   docker volume rm --force "${volumes[@]}" >/dev/null 2>&1
-  # Gives the blocks the job freed back to the host's disk.
+  # Gives the blocks the job freed back to the host's disk, and the memory its files
+  # were cached in back to the host (the VM's balloon reports free pages).
   fstrim / || true
+  sync
+  echo 3 >/proc/sys/vm/drop_caches
 }
 trap cleanup EXIT
 trap 'exit 143' TERM INT

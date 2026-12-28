@@ -80,7 +80,6 @@
     github_runner_ci_reports_access_key_id | length > 0 or
     github_runner_ci_reports_secret_access_key | length > 0
   no_log: true
-  notify: Restart github-runner
 
 - name: Ensure the jobs' env file exists
   ansible.builtin.copy:
@@ -119,14 +118,15 @@
     - not github_runner_registration.stat.exists
     - github_runner_registration_token | length > 0
   no_log: true
-  notify: Restart github-runner
 
+# Nothing below restarts the runner, which would end a running job: the script and the
+# env are read at the start of each job, and systemd starts each job from the unit as it
+# is then.
 - name: Install the script that runs one job
   ansible.builtin.template:
     src: github-runner-job.sh.j2
     dest: /usr/local/sbin/github-runner-job
     mode: "0755"
-  notify: Restart github-runner
 
 - name: Install the runner's unit
   ansible.builtin.copy:
@@ -134,7 +134,6 @@
     dest: /etc/systemd/system/github-runner.service
     mode: "0644"
   register: github_runner_unit
-  notify: Restart github-runner
 
 - name: Enable the runner
   ansible.builtin.systemd_service:

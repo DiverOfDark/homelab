@@ -4,11 +4,3 @@
     name: docker
     state: restarted
   ignore_errors: "{{ ansible_check_mode }}"
-
-# Ends a running job.
-- name: Restart github-runner
-  ansible.builtin.systemd_service:
-    name: github-runner.service
-    state: restarted
-    daemon_reload: true
-  ignore_errors: "{{ ansible_check_mode }}"
