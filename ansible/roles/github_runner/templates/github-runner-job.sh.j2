@@ -7,6 +7,14 @@
 # store: the next job downloads only the paths this one did not have.
 set -uo pipefail
 
+# `touch /etc/github-runner/paused` takes the runner out of rotation after its running
+# job, without ending that job; removing the file brings it back within a minute.
+# Before anything else: a paused runner touches no container and no volume.
+if [ -e /etc/github-runner/paused ]; then
+  sleep 60
+  exit 0
+fi
+
 runner_image={{ github_runner_image }}
 dind_image={{ github_runner_dind_image }}
 volumes=(gha-work gha-sock gha-externals gha-docker)
@@ -44,13 +52,6 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 143' TERM INT
 cleanup
-
-# `touch /etc/github-runner/paused` takes the runner out of rotation after its running
-# job, without ending that job; removing the file brings it back within a minute.
-if [ -e /etc/github-runner/paused ]; then
-  sleep 60
-  exit 0
-fi
 
 if [ ! -e /etc/github-runner/registration/.runner ]; then
   echo "not registered yet: run the playbook with GITHUB_RUNNER_REGISTRATION_TOKEN" >&2
