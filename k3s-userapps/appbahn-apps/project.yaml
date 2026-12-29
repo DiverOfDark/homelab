@@ -3,6 +3,14 @@
 # labels it with the project and the environment, so the UI shows the apps
 # under the project. The deletion policy is the default, Orphan: removing
 # the environment or deleting the project keeps the namespace and its apps.
+#
+# prod's quota and limits become the ResourceQuota and the LimitRange
+# `appbahn` in appbahn-apps, which the controller keeps as written here.
+# The quota leaves room for three GitImage builds at once (each 2 CPUs and
+# 2Gi requested, 6Gi limit) beside the four apps and their volumes. A
+# memory quota needs every container to say how much it uses, so containers
+# that say nothing get 50m and 64Mi requested and a 512Mi limit. There is
+# no CPU limit: two apps run without one.
 apiVersion: appbahn.cloud/v1alpha1
 kind: Project
 metadata:
@@ -11,3 +19,15 @@ spec:
   environments:
     - name: prod
       targets: [{ namespace: appbahn-apps }]
+      quota:
+        requests.cpu: "8"
+        requests.memory: 8Gi
+        limits.memory: 24Gi
+        requests.storage: 150Gi
+        persistentvolumeclaims: "20"
+        pods: "30"
+      limits:
+        - type: Container
+          defaultRequest: { cpu: 50m, memory: 64Mi }
+          default: { memory: 512Mi }
+          max: { memory: 8Gi }
