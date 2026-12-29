@@ -22,7 +22,7 @@ spec:
           persistentVolumeClaim:
             claimName: jackett
       containers:
-        - image: 'ghcr.io/linuxserver/jackett:0.25.295'
+        - image: 'ghcr.io/linuxserver/jackett:0.25.307'
           imagePullPolicy: IfNotPresent
           name: jackett
           env:
