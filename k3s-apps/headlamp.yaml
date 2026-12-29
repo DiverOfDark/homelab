@@ -12,7 +12,7 @@ spec:
   sources:
     - repoURL: https://kubernetes-sigs.github.io/headlamp
       chart: headlamp
-      targetRevision: 0.46.0
+      targetRevision: 0.47.0
       helm:
         valuesObject:
           fullnameOverride: headlamp
