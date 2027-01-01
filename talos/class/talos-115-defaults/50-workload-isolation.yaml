@@ -1,8 +1,0 @@
-# Workload isolation: CRI containerd, the kubelet and all pods run in their
-# own PID and mount namespace (anchored by the sandboxd service) instead of
-# sharing machined's. Pods with hostPID see that namespace, not Talos' own
-# processes. The deprecated in-tree iSCSI volume plugin stops working (no
-# such volumes here; CSI drivers are unaffected).
-apiVersion: v1alpha1
-kind: SecurityProfileConfig
-workloadIsolation: true

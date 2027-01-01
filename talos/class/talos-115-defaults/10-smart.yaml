@@ -1,5 +1,0 @@
-# SMART health per disk: `talosctl get smart` (temperature, power-on hours,
-# NVMe percent used / spare / media errors, ATA attribute table).
-apiVersion: v1alpha1
-kind: DiskSMARTConfig
-interval: 30m0s

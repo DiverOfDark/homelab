@@ -1,7 +1,0 @@
-# KubePrism checks each API server with /readyz instead of a TCP connect, so
-# it stops routing to one that accepts connections but cannot serve (lost
-# etcd, shutting down). Needs anonymous access to /readyz, which the API
-# servers here allow (checked 2027-01-01: HTTP 200 without credentials).
-apiVersion: v1alpha1
-kind: KubePrismConfig
-readinessCheck: true

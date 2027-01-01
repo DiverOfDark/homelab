@@ -5,10 +5,9 @@ extraArgs:
   rotate-server-certificates: "true"
   max-pods: "200"
 ---
-# KubePrism: API server load balancer on every node (localhost:7445).
+# KubePrism: API server load balancer on every node (localhost:7445). Its
+# readiness check (/readyz per API server, the 1.15 default) needs anonymous
+# access to /readyz, which the API servers here allow.
 apiVersion: v1alpha1
 kind: KubePrismConfig
 port: 7445
-# New in Talos 1.15 and on by default in generated configs; off here because
-# the nodes were migrated without it. Enable as its own change.
-readinessCheck: false
