@@ -59,12 +59,20 @@ spec:
                         operator: In
                         values: ["asgard"]
           # rootfs scans run trivy inside the scanned image and must read
-          # every file, so as root (still no capabilities, read-only root).
-          # trivy-system has the default baseline PSA level, which allows it.
+          # every file, so as root with DAC_OVERRIDE (read-only root stays).
+          # Root without that capability cannot enter a directory that
+          # another user owns with mode 0700, and trivy first opens
+          # `trivy.yaml` in the image's WORKDIR. Distroless nonroot images
+          # (CNPG barman sidecar, cert-manager, oauth2-proxy, node-exporter)
+          # failed with `open trivy.yaml: permission denied`; CNPG pods were
+          # then rescanned on every pod update, which kept ~2 cores busy on
+          # the node holding the replicas. trivy-system has the default
+          # baseline PSA level, which allows root and DAC_OVERRIDE.
           scanJobPodTemplateContainerSecurityContext:
             allowPrivilegeEscalation: false
             capabilities:
               drop: [ALL]
+              add: [DAC_OVERRIDE]
             privileged: false
             readOnlyRootFilesystem: true
             runAsUser: 0
@@ -76,9 +84,12 @@ spec:
           # job's emptyDir. rootfs, not filesystem: filesystem mode skips Go
           # binaries and cargo-auditable Rust binaries (it looks for go.mod /
           # Cargo.lock instead); rootfs reads them like image mode does.
-          # Known gap: images whose WORKDIR root can't enter (distroless
-          # nonroot) or whose TMPDIR exists only at runtime fail to scan
-          # (aquasecurity/trivy-operator#3103, fix in PR #3115).
+          # Known gap: images whose TMPDIR exists only at runtime (forgejo,
+          # sonarr, radarr, jackett) fail to scan, and the operator has no
+          # setting for the scan container's env
+          # (aquasecurity/trivy-operator#3103, fix in PR #3115, still open
+          # in 0.37.0). The WORKDIR half of that issue is solved by
+          # DAC_OVERRIDE above.
           command: rootfs
           # The operator copies the trivy binary (and its DB cache) into
           # /var/trivyoperator of every scan pod, and rootfs scans "/": without
