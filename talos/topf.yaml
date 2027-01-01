@@ -60,7 +60,11 @@ nodes:
   - host: muspelheimr
     ip: 192.168.178.14
     role: worker
-    classes: [home]
+    # talos-115-defaults: canary for the Talos 1.15 defaults that upgraded
+    # nodes do not get by themselves (class/talos-115-defaults/). Add the
+    # class to the other nodes one at a time; once all have it, move its
+    # patches to all/ and delete all/90-talos-115-defaults-off.yaml.
+    classes: [home, talos-115-defaults]
     data:
       interface: enp3s0
       # WD Blue SA510 SATA; the Ceph OSD is the separate NVMe.

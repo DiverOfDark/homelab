@@ -1,0 +1,8 @@
+# /var (EPHEMERAL) mounted with nosuid,nodev. Directory-backed system
+# volumes (containerd, kubelet, etcd, logs) live on it and inherit the
+# options. Takes effect when the volume is mounted, i.e. at the next boot.
+apiVersion: v1alpha1
+kind: VolumeConfig
+name: EPHEMERAL
+mount:
+  secure: true
