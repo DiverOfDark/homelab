@@ -1,0 +1,7 @@
+# New in Talos 1.15 and on by default for generated worker configs: accept
+# only trustd server certificates with the trustd key usage. Off because the
+# nodes were migrated without it; safe to enable now that every control plane
+# runs 1.15, as its own change.
+machine:
+  features:
+    trustdCheckExtKeyUsage: false

@@ -49,7 +49,7 @@ spec:
         bpf:
           # Allow ClusterIP (10.96.0.0/12) access from OUTSIDE the cluster —
           # tailnet devices reach services via the subnet routes the home
-          # nodes advertise (TS_ROUTES in talos/talconfig.yaml). Without this,
+          # nodes advertise (TS_ROUTES in talos/class/home/30-tailscale.yaml.tpl). Without this,
           # externally-originated traffic to ClusterIPs is dropped by design;
           # pod IPs (10.244.0.0/16) work either way.
           lbExternalClusterIP: true

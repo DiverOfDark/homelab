@@ -129,7 +129,7 @@ resource "vault_kv_secret_v2" "harbor_robot_library" {
 # `harbor_registry` (the upstream endpoint config) + `harbor_project`
 # (the cache project, public so Talos containerd can pull anonymously).
 #
-# Talos's `machine.registries.mirrors` block (talos/talconfig.yaml) routes
+# Talos's `machine.registries.mirrors` block (talos/all/50-registry-mirrors.yaml) routes
 # image pulls to `harbor.kirillorlov.pro/v2/<project>/...` with
 # `overridePath: true`. Harbor's token endpoint properly handles multi-scope
 # Bearer requests, so containerd's two-scope auth flow that broke against

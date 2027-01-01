@@ -1,0 +1,51 @@
+# Image Factory schematic of the home nodes (`schematicId` in topf.yaml).
+# `topf schematic-ids` prints the resulting ID. Changing this file changes the
+# ID: register it with `topf schematic-ids --submit-to-factory` and roll it out
+# with `talosctl upgrade` per node (tuppr only compares versions).
+customization:
+  extraKernelArgs:
+    # Disable SELinux: Talos ships it permissive-only (enforce=0), so it blocks
+    # nothing but floods the kernel log with avc-denied audit events from pods
+    # writing to unlabeled Ceph volumes. NOTE: `selinux=0` does NOT work: Talos
+    # already puts `selinux=1` in the base cmdline, and appending `selinux=0`
+    # leaves both (last-wins doesn't apply, stays permissive). Use the kernel-arg
+    # REMOVAL syntax `-selinux` to strip the default `selinux=1` entirely, which
+    # disables SELinux (verified on the muspelheimr canary). talos#13477.
+    - -selinux
+    - talos.platform=metal
+    # Ship kmsg to the REMOTE vector VIP (k3s-apps/victorialogs.yaml,
+    # MetalLB 192.168.179.13:5051), not loopback: a kernel panic packet must
+    # egress this node's NIC to a vector on a *healthy* node, or it dies with
+    # the box on reboot. UDP is fire-and-forget so the panic line gets out
+    # before the CPU halts -> retained in VictoriaLogs across the reboot.
+    - talos.logging.kernel=udp://192.168.179.13:5051
+    - cpufreq.default_governor=conservative
+    # Disable NVMe APST and PCIe ASPM: consumer NVMe controllers can wedge in a
+    # deep power state and fail controller reset (-ENODEV), crashing the OSD.
+    - nvme_core.default_ps_max_latency_us=0
+    - pcie_aspm=off
+    # Also disable PCIe port runtime PM (the kernel's own suggestion on
+    # "controller is down; CSTS=0xffffffff"). asgard's SN770 (fw 731100WD)
+    # kept falling off the bus with the two args above (osd.1 EIO crashes
+    # 2026-04-15, 05-14, 07-23, 10-28, 11-02). Drive also flashed to 731150WD
+    # on 2026-11-05; if it still drops, replace the disk.
+    - pcie_port_pm=off
+  systemExtensions:
+    # Curated for all-Intel hardware (i5-12400 / N100): amd-ucode + amdgpu
+    # dropped as dead weight. kata-containers is intended (kata RuntimeClass +
+    # kata-pulse are deployed).
+    officialExtensions:
+      - siderolabs/intel-ucode
+      - siderolabs/binfmt-misc
+      - siderolabs/i915
+      - siderolabs/util-linux-tools
+      - siderolabs/ctr
+      - siderolabs/kata-containers
+      - siderolabs/stargz-snapshotter
+      - siderolabs/nvme-cli
+      - siderolabs/thunderbolt
+      # Tailnet membership (headscale on bifrost). Cluster data path between
+      # home nodes stays on plain LAN: tailscale only carries midgard (edge)
+      # traffic + device access. The ExtensionServiceConfig patches set
+      # authkey and routes.
+      - siderolabs/tailscale

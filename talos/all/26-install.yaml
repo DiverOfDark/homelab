@@ -1,0 +1,7 @@
+# The disk selector is set per node (class/home/20-install-disk.yaml.tpl,
+# node/midgard/10-edge.yaml); the image comes from talosVersion + schematicId
+# in topf.yaml.
+apiVersion: v1alpha1
+kind: UnattendedInstallConfig
+provisioning:
+  wipe: true

@@ -194,7 +194,7 @@ resource "hcloud_server" "midgard" {
     ipv6_enabled = true
   }
 
-  # Talos config is applied via talosctl (talos/talconfig.yaml node entry),
+  # Talos config is applied via talosctl (talos/topf.yaml node entry + talos/node/midgard/),
   # not cloud-init. Image bumps are done by rebuilding the snapshot with
   # packer and letting talosctl upgrade handle the node — not by replacing
   # the server.

@@ -18,7 +18,7 @@ spec:
           fullnameOverride: headlamp
           # End-to-end OIDC: every Kubernetes API call Headlamp makes carries the
           # logged-in user's Zitadel id_token, which the kube-apiserver validates
-          # via its oidc-* flags (talos/talconfig.yaml) and authorizes against the
+          # via its OIDC config (talos/control-plane/50-oidc.yaml.tpl) and authorizes against the
           # per-user RBAC in k3s-objects/oidc-admin-rbac.yaml. Headlamp's own
           # ServiceAccount therefore needs NO cluster access — do not bind it to
           # cluster-admin (that would be the shared-credential model we chose

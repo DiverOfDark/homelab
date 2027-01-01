@@ -477,7 +477,7 @@ locals {
     headplane = zitadel_application_oidc.headplane
     # Consumed in-cluster by ESO (k3s-apps/headlamp/externalsecret.yaml). The
     # client_id is ALSO fed to the kube-apiserver as its oidc-client-id (via
-    # HEADLAMP_OIDC_CLIENT_ID exported from flake.nix -> talos/talconfig.yaml),
+    # HEADLAMP_OIDC_CLIENT_ID exported from flake.nix -> talos/control-plane/50-oidc.yaml.tpl),
     # so `tofu apply` must run before regenerating Talos configs.
     headlamp = zitadel_application_oidc.headlamp
     # Consumed in-cluster by ESO (k3s-apps/ceph-dashboard-sso.yaml)

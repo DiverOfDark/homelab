@@ -1,0 +1,8 @@
+# Talos 1.14 moved host DNS out of machine.features into ResolverConfig;
+# setting both fails validation ("already set in v1alpha1 config").
+# The nameservers of the home nodes are added in class/home/.
+apiVersion: v1alpha1
+kind: ResolverConfig
+hostDNS:
+  enabled: false
+  forwardKubeDNSToHost: false

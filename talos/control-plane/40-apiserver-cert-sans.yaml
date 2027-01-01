@@ -1,0 +1,5 @@
+# Without this the API server cert loses the cluster endpoint VIP.
+apiVersion: v1alpha1
+kind: KubeAPIServerConfig
+certExtraSANs:
+  - 192.168.179.2

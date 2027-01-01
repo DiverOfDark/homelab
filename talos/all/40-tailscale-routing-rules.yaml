@@ -1,0 +1,41 @@
+# Keep tailscale's WireGuard off the Cilium overlay. Every node's tailscaled
+# advertises all its interface IPs as endpoint candidates, including its
+# cilium_host IP (10.244.x.y). From midgard that IP is reachable through
+# Cilium's VXLAN, which itself rides tailscale, so the peer path became
+# tailscale-in-VXLAN-in-tailscale: packet loss and cilium-health flaps
+# midgard<->home (28-43% of minutes unreachable on 2026-11-28; niflheimr's
+# endpoint was 10.244.3.239). Removing the pod CIDRs from TS_ROUTES did not
+# help, because the overlay route is Cilium's, not tailscale's.
+# tailscaled marks its own sockets with 0x80000/0xff0000 (its rule 5210
+# "lookup main"); this rule sits just before it and makes the pod range
+# unreachable for those packets only, so tailscale's path probes to
+# 10.244.x fail at once and it keeps the LAN or public endpoint. Pod
+# traffic is unmarked and unaffected.
+apiVersion: v1alpha1
+kind: RoutingRuleConfig
+name: "5200"
+dst: 10.244.0.0/16
+fwMark: 524288     # 0x80000
+fwMask: 16711680   # 0xff0000
+action: unreachable
+---
+# "Pod traffic is unmarked" above is not quite true. Cilium stamps the
+# pod's security identity into skb->mark as (id & 0xffff) << 16 | 0x0f00,
+# so every identity whose low byte is 0x08 (about 1 in 256 pods) carries
+# 0x80000 in tailscale's mask. tailscaled's rule 5210 then sends that
+# pod's packets to the main table: tailnet addresses (100.64/10) leave
+# through the default route to the internet and come back as ICMP net
+# unreachable. Seen 2026-12-23: zitadel-db-1 (identity 10760) could not
+# reach yggdrasil.ts:3900, so its nightly backups failed for 3 days, and
+# litellm-pg-2 as primary (identity 29704) could not archive WAL until
+# 16 GB of pg_wal filled its disk and the cluster failed over.
+# Packets with Cilium's identity magic (0x0f00/0x0f00) look up tailscale's
+# table 52 first, like unmarked packets do at rule 5270; a miss falls
+# through to the rules below as before. tailscaled's own packets carry
+# only 0x80000 and never match this rule.
+apiVersion: v1alpha1
+kind: RoutingRuleConfig
+name: "5205"
+fwMark: 3840       # 0x0f00
+fwMask: 3840       # 0x0f00
+table: "52"

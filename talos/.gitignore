@@ -1,3 +1,9 @@
+# `task talos:render` output: full machine configs, secrets included
+output/
+# `task talos:talosconfig` / `task talos:kubeconfig`
+talosconfig
+kubeconfig
+# legacy talhelper output, in case an old checkout still has it
 clusterconfig/
 talsecret.yaml
 talenv.yaml
