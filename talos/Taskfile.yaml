@@ -16,12 +16,16 @@ tasks:
   diff:
     desc: "Show what would change on the running nodes (optional: -- <host regex>)"
     cmds:
+      # go-task's shell has no PIPESTATUS, so the output goes through a file
+      # to keep topf's exit code: 0 = no changes, 2 = changes (both fine
+      # here), 1 = error, e.g. a node rejecting its config.
       - |
-        set -uo pipefail
-        topf apply --dry-run {{ if .CLI_ARGS }}--nodes-filter '{{ .CLI_ARGS }}'{{ end }} 2>&1 | {{ .MASK_IDS }}
-        rc=${PIPESTATUS[0]}
-        # 0 = no changes, 2 = changes (both fine here), 1 = error
-        [ "$rc" = 2 ] && exit 0
+        out=$(mktemp)
+        rc=0
+        topf apply --dry-run {{ if .CLI_ARGS }}--nodes-filter '{{ .CLI_ARGS }}'{{ end }} > "$out" 2>&1 || rc=$?
+        {{ .MASK_IDS }} "$out"
+        rm -f "$out"
+        if [ "$rc" = 2 ]; then rc=0; fi
         exit "$rc"
     preconditions: &preconditions
       - sh: command -v topf
@@ -53,9 +57,8 @@ tasks:
       # TOPF waits for the static pods and for the node to stay ready for
       # 30 s before it moves on to the next node.
       - |
-        set -uo pipefail
+        set -o pipefail
         topf apply --mode no-reboot --confirm=false {{ if .CLI_ARGS }}--nodes-filter '{{ .CLI_ARGS }}'{{ end }} 2>&1 | {{ .MASK_IDS }}
-        exit "${PIPESTATUS[0]}"
     preconditions: *preconditions
     prompt: "Apply Talos configs (no reboot){{ if .CLI_ARGS }} to {{ .CLI_ARGS }}{{ else }} to ALL nodes{{ end }}?"
 
@@ -63,9 +66,8 @@ tasks:
     desc: "Stage configs for the next reboot (usage: task talos:apply-staged -- <host regex>)"
     cmds:
       - |
-        set -uo pipefail
+        set -o pipefail
         topf apply --mode staged --confirm=false --nodes-filter '{{ .CLI_ARGS }}' 2>&1 | {{ .MASK_IDS }}
-        exit "${PIPESTATUS[0]}"
     requires:
       vars: [CLI_ARGS]
     preconditions: *preconditions
