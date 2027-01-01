@@ -30,6 +30,17 @@ resource "cloudflare_dns_record" "appbahn_www" {
   proxied = false
 }
 
+# beta.appbahn.cloud: the preview of the site as of appbahn-dev's master
+# (deploy/site/ there, Ingress site-beta), next to the released site above.
+resource "cloudflare_dns_record" "appbahn_beta" {
+  name    = "beta"
+  zone_id = cloudflare_zone.appbahn.id
+  type    = "A"
+  content = hcloud_primary_ip.midgard_v4.ip_address
+  ttl     = 300
+  proxied = false
+}
+
 # The zone existed before this file (created by hand on 2026-02-07, already
 # delegated by the registrar) and was imported; these are its name servers.
 output "appbahn_name_servers" {
