@@ -12,7 +12,7 @@
 # Replace talhelper before a Talos release drops the 1.14 config format.
 talosVersion: v1.14.8
 # renovate: image=registry.k8s.io/kube-apiserver
-kubernetesVersion: v1.37.4
+kubernetesVersion: v1.38.0
 
 clusterName: homelab
 endpoint: https://192.168.179.2:6443
