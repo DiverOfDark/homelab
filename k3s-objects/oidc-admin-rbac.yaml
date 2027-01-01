@@ -1,5 +1,5 @@
 # Grants the human operator — authenticated via Zitadel OIDC and mapped by the
-# kube-apiserver oidc-* flags in talos/talconfig.yaml — full cluster access.
+# kube-apiserver OIDC config in talos/control-plane/50-oidc.yaml.tpl — full cluster access.
 #
 # The API server runs with oidc-username-claim=email and
 # oidc-username-prefix="oidc:", so a Zitadel login for diverofdark@gmail.com

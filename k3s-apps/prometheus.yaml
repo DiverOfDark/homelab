@@ -48,7 +48,7 @@ spec:
         kubeEtcd:
           enabled: true
           # Talos exposes etcd metrics on the host at :2381 (plaintext) via
-          # cluster.etcd.extraArgs.listen-metrics-urls in talconfig.yaml.
+          # listen-metrics-urls in talos/control-plane/20-etcd.yaml.
           endpoints:
             - 192.168.178.11
             - 192.168.178.12

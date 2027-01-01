@@ -1,0 +1,90 @@
+# Talos cluster definition for TOPF (https://postfinance.github.io/topf/).
+# Everything except versions and the node list lives in patch files next to
+# this file, merged per node in this order (lexicographic inside a folder):
+#   all/ -> control-plane/ or worker/ -> class/<class>/ -> node/<host>/
+# `task talos:diff` shows what would change on the running nodes.
+clusterName: homelab
+clusterEndpoint: https://192.168.179.2:6443
+
+# Must match the tuppr plans in k3s-userapps/system-upgrade/upgrades.yaml,
+# which do the actual upgrades (Renovate bumps both in one PR). Here it only
+# sets the tag of machine.install.image; `topf upgrade` is not used.
+# renovate: image=ghcr.io/siderolabs/talosctl
+talosVersion: v1.15.0
+# renovate: image=registry.k8s.io/kube-apiserver
+kubernetesVersion: v1.38.0
+
+# Image Factory schematic (extensions + kernel args), see schematic.yaml.
+# A changed schematic is rolled out with `talosctl upgrade`, not by apply.
+schematicId: "@schematic.yaml"
+
+# Cluster PKI and tokens, SOPS-encrypted (talos/.sops.yaml).
+secretsPath: talsecret.sops.yaml
+
+nodes:
+  - host: asgard
+    ip: 192.168.178.11
+    role: control-plane
+    classes: [home]
+    data:
+      interface: enp3s0
+      # System disk by stable wwid, NOT /dev/nvmeXn1 (names swap across
+      # reboots). The old /dev/nvme1n1 actually pointed at the SN770 = Ceph
+      # OSD.1 bluestore disk; with install.wipe:true a reinstall there = OSD
+      # data loss. This wwid is the WD_BLACK SN7100 (Talos system); the SN770
+      # Ceph disk is wwid eui.e8238fa6bf530001001b448b47f65e14.
+      installDiskWwid: eui.e8238fa6bf530001001b448b4340ccda
+      vip: false
+
+  - host: jotunheimr
+    ip: 192.168.178.13
+    role: control-plane
+    classes: [home]
+    data:
+      interface: enp3s0
+      # WD Blue SA510 SATA; the Ceph OSD is the separate NVMe.
+      installDiskWwid: naa.5001b448c1c85795
+      vip: true
+
+  - host: niflheimr
+    ip: 192.168.178.12
+    role: control-plane
+    classes: [home]
+    data:
+      interface: enp2s0
+      # WD Blue SA510 SATA. Was /dev/sdb but it boots from sda; the Ceph OSD
+      # is the separate NVMe.
+      installDiskWwid: naa.5001b448c8cb5347
+      vip: true
+
+  - host: muspelheimr
+    ip: 192.168.178.14
+    role: worker
+    classes: [home]
+    data:
+      interface: enp3s0
+      # WD Blue SA510 SATA; the Ceph OSD is the separate NVMe.
+      installDiskWwid: naa.5001b448c8ca8b75
+      vip: false
+
+  # Hetzner edge worker (terraform/hetzner.tf, image from
+  # packer/talos-hcloud.pkr.hcl). Runs traefik-external only: the
+  # edge=NoSchedule taint keeps everything else (rook/ceph CSI, csi-rclone,
+  # metallb, PVC-backed workloads) at home. Not in class `home`; its patches
+  # are in node/midgard/.
+  - host: midgard
+    # Tailnet address, reachable from any tailnet member (workstation) and
+    # from in-cluster CI. ONE-TIME BOOTSTRAP uses the public IP instead
+    # (tailscale isn't up on the node yet):
+    #   topf render --nodes-filter '^midgard$' -o output
+    #   talosctl apply-config --insecure -n $(tofu output -raw midgard_ipv4) \
+    #     --file output/midgard.yaml
+    # Fallback if the tailnet is down: the pinned public IP (tcp/50000 open),
+    # `tofu output midgard_ipv4`.
+    ip: 100.64.0.9
+    role: worker
+    # Cloud VM: none of the home hardware extensions, and it must NOT get
+    # talos.platform=metal or the kmsg VIP logging args (MetalLB VIPs are
+    # L2-only, unreachable from the edge). Keep in sync with
+    # packer/talos-hcloud.pkr.hcl schematic_id.
+    schematicId: "@schematic-midgard.yaml"

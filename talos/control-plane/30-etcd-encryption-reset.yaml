@@ -1,0 +1,10 @@
+# CRITICAL: Talos 1.14 generates KubeEtcdEncryptionConfig as secretbox key
+# "key1" with no identity fallback, but the cluster was created with the
+# v1alpha1 config, which names the same secret "key2" (+ identity). Data in
+# etcd is tagged with the key name, so key1 makes kube-apiserver unable to
+# read ANY Secret (2026-10-04, jotunheimr). The config must match the live
+# encryption config exactly. Lists merge by appending, so this file drops the
+# generated document and 31-etcd-encryption.yaml (SOPS-encrypted) adds ours.
+apiVersion: v1alpha1
+kind: KubeEtcdEncryptionConfig
+$patch: delete

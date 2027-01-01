@@ -1,0 +1,49 @@
+machine:
+  # apid certs only carry node IPs + hostname by default: the MagicDNS FQDN
+  # must be a SAN or talosctl's TLS verification fails when dialing by name.
+  certSANs:
+    - midgard.ts.kirillorlov.pro
+---
+apiVersion: v1alpha1
+kind: UnattendedInstallConfig
+provisioning:
+  diskSelector:
+    match: disk.dev_path == "/dev/sda"
+---
+apiVersion: v1alpha1
+kind: KubeNodeConfig
+labels:
+  kirillorlov.pro/edge: "true"
+taints:
+  edge: "true:NoSchedule"
+# Only midgard is mesh-addressed: kubelet/vxlan use the tailnet IP. Home
+# nodes keep LAN node IPs (their data path never rides WG). The LAN subnet
+# is listed because the node has run with both since it joined; it has no
+# address in it.
+nodeIP:
+  validSubnets:
+    - 100.64.0.0/10
+    - 192.168.178.0/23
+---
+# The cluster endpoint 192.168.179.2 is an L2 VIP, never routable from
+# the edge. Pin the bootstrap/trustd seed to jotunheimr's LAN IP (via
+# its /32 tailnet route; already in the apiserver cert SANs). Steady
+# state is HA via KubePrism (localhost:7445) across all discovered CP
+# IPs. Known limitation: midgard reboot while jotunheimr is down -> cert
+# bootstrap waits until it returns.
+apiVersion: v1alpha1
+kind: KubeClusterConfig
+endpoint: https://192.168.178.13:6443
+# No LinkConfig/nameservers: the hcloud platform configures networking
+# from Hetzner metadata.
+---
+# Tailnet membership; --accept-routes so the home nodes' /32 routes (and
+# the /23 + /24 device ranges) are installed here. TS_AUTHKEY is the first
+# entry of this list, added by all/60-tailscale-authkey.yaml.
+apiVersion: v1alpha1
+kind: ExtensionServiceConfig
+name: tailscale
+environment:
+  - TS_AUTH_ONCE=true
+  - TS_ACCEPT_DNS=false
+  - TS_EXTRA_ARGS=--login-server=https://headscale.kirillorlov.pro --accept-routes

@@ -100,7 +100,7 @@ spec:
           # to avoid Docker Hub rate limits on the home IP. The operator
           # rewrites by prefix on the normalized name, so Docker Hub is
           # index.docker.io/library/<image>. Keep in sync with
-          # talos/talconfig.yaml registries.mirrors.
+          # talos/all/50-registry-mirrors.yaml.
           registry:
             mirror:
               "index.docker.io": harbor.kirillorlov.pro/docker-hub

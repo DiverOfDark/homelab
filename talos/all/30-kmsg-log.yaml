@@ -1,0 +1,7 @@
+# Remote vector VIP, not loopback: see talos.logging.kernel in schematic.yaml.
+# Both paths target the same MetalLB-exposed vector so kernel panics are
+# retained in VictoriaLogs across the reboot.
+apiVersion: v1alpha1
+kind: KmsgLogConfig
+name: remote-log
+url: udp://192.168.179.13:5051/

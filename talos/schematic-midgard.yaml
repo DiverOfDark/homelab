@@ -1,0 +1,8 @@
+# Image Factory schematic of midgard, the Hetzner edge worker. Keep in sync
+# with packer/talos-hcloud.pkr.hcl schematic_id.
+customization:
+  extraKernelArgs:
+    - -selinux
+  systemExtensions:
+    officialExtensions:
+      - siderolabs/tailscale

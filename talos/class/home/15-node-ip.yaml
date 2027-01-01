@@ -1,0 +1,10 @@
+# Pin node IPs to the LAN: once tailscale0 exists, kubelet would otherwise
+# re-elect the tailnet 100.64.x address as InternalIP (muspelheimr did
+# exactly that on the canary upgrade: vxlan to it blackholed from the
+# not-yet-upgraded nodes and broke the LB path). Home data path must stay on
+# LAN; midgard has its own list (it has no LAN presence).
+apiVersion: v1alpha1
+kind: KubeNodeConfig
+nodeIP:
+  validSubnets:
+    - 192.168.178.0/23

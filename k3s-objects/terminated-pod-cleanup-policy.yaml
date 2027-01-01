@@ -7,7 +7,7 @@
 # Nothing else removes them:
 #   - kube-cleanup-operator only handles Job-owned and owner-less pods.
 #   - kube-controller-manager podGC only fires above
-#     --terminated-pod-gc-threshold (200 in talos/talconfig.yaml), and this
+#     --terminated-pod-gc-threshold (200 in talos/control-plane/90-controller-manager-scheduler.yaml), and this
 #     cluster usually sits well below that, so they pile up for weeks.
 # Job pods are left to kube-cleanup-operator so its retention settings
 # still apply.

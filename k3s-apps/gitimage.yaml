@@ -108,7 +108,7 @@ spec:
         # end-to-end OIDC like Headlamp: the UI forwards the user's Zitadel id_token to the
         # kube-apiserver, which authorizes it via k3s-objects/oidc-admin-rbac.yaml. It reuses
         # the Headlamp Zitadel client because the API server accepts only that client_id as
-        # audience (talos/talconfig.yaml); terraform/zitadel.tf carries the extra redirect URI.
+        # audience (talos/control-plane/50-oidc.yaml.tpl); terraform/zitadel.tf carries the extra redirect URI.
         ui:
           enabled: true
           baseURL: https://gitimage.kirillorlov.pro

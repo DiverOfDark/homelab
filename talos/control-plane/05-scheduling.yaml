@@ -1,0 +1,17 @@
+# Control plane nodes also run workloads (asgard carries most of them):
+# drop the NoSchedule taint a generated control plane config carries.
+apiVersion: v1alpha1
+kind: KubeNodeConfig
+taints:
+  node-role.kubernetes.io/control-plane:
+    $patch: delete
+---
+# CNI is Cilium, deployed by Argo CD (k3s-apps/cilium.yaml).
+apiVersion: v1alpha1
+kind: KubeFlannelCNIConfig
+$patch: delete
+---
+# CoreDNS is deployed by Argo CD (k3s-apps/coredns.yaml).
+apiVersion: v1alpha1
+kind: KubeCoreDNSConfig
+enabled: false

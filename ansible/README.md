@@ -44,16 +44,16 @@ bao kv put secret/headscale authkey=$(ssh -p 22320 root@headscale.kirillorlov.pr
      --user $(headscale users list --name infra -o json-line | grep -o "\"id\":[0-9]*" | cut -d: -f2)')
 ```
 
-The same value goes into `talos/talenv.sops.yaml` as `TAILSCALE_AUTHKEY` for
-the Talos nodes. Rotation: mint a new key, `bao kv put` it, update
-talenv.sops.yaml — already-registered nodes are unaffected (the key is only
-used at first registration).
+The same value goes into `talos/all/60-tailscale-authkey.yaml` (SOPS, edit
+with `sops`) as `TS_AUTHKEY` for the Talos nodes. Rotation: mint a new key,
+`bao kv put` it, update that file — already-registered nodes are unaffected
+(the key is only used at first registration).
 
 ## Headscale day-2 commands (on bifrost)
 
 ```sh
 headscale nodes list
-headscale nodes approve-routes --identifier <id> --routes <routes>   # approve advertised subnet routes (never pod CIDRs 10.244.x — see TS_ROUTES in talos/talconfig.yaml)
+headscale nodes approve-routes --identifier <id> --routes <routes>   # approve advertised subnet routes (never pod CIDRs 10.244.x — see TS_ROUTES in talos/class/home/30-tailscale.yaml.tpl)
 ```
 
 Humans log in via Zitadel OIDC (no preauth keys); infrastructure registers
