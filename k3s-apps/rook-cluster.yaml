@@ -160,24 +160,26 @@ spec:
             # to rotate again.
             security:
               cephx:
+                # Every CephX key is AES256K (checked with `ceph auth
+                # dump-keys`), so the mons accept and create nothing else.
+                # A key of another type can no longer log in: give any new
+                # client an `aes256k` key (kernel mounts need kernel >= 7.0).
+                # Lockout recovery is in Rook's cephx-key-rotation doc.
+                allowedCiphers:
+                  - aes256k
                 daemon:
                   keyRotationPolicy: KeyGeneration
                   keyGeneration: 2
-                # CSI keys move to AES256K: every node runs kernel >= 7.0 since
-                # Talos 1.15 (kernel 7.3). Rook creates new users
-                # (`client.csi-*.2`) and only NEW mounts use them; mounts made
-                # before the rotation stay on the old `aes` users until their
-                # node reboots. keepPriorKeyCountMax must stay 1 until every
-                # node has rebooted: at 0 (the default) Rook deletes the old
-                # users and those mounts lose access.
-                # Step 2, after the reboots: keepPriorKeyCountMax 0 and
-                # `allowedCiphers: [aes256k]` (clears the AUTH_INSECURE_*
-                # warnings). Roll back with `keyType: aes`, a higher
-                # keyGeneration and keepPriorKeyCountMax 2.
+                # CSI keys are AES256K since 2027-01-01. A rotation creates
+                # new users (`client.csi-*.<generation>`) that only NEW mounts
+                # use. To rotate again: raise keyGeneration together with
+                # keepPriorKeyCountMax 1, reboot every node, then set it back
+                # to 0. At 0 Rook deletes the previous users, and mounts still
+                # on them lose access.
                 csi:
                   keyRotationPolicy: KeyGeneration
                   keyGeneration: 2
-                  keepPriorKeyCountMax: 1
+                  keepPriorKeyCountMax: 0
                   keyType: aes256k
                 # No mirroring peer exists, so nothing uses this key; rotated
                 # only because it counts as an insecure client key.
