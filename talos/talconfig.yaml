@@ -1,6 +1,15 @@
 # yaml-language-server: $schema=https://budimanjojo.github.io/talhelper/latest/schema.json
 
-# renovate: image=ghcr.io/siderolabs/talosctl
+# NOT the running version: the nodes run the version in
+# k3s-userapps/system-upgrade/upgrades.yaml (v1.15.0 since 2027-01-01).
+# talhelper 3.1.17 is the final release (project archived 2026-08) and rejects
+# anything newer than 1.14 ("v1.15.0 is not a supported Talos version"), so
+# this stays on the last 1.14 release and Renovate no longer bumps it. The
+# 1.14-style config it generates is still accepted by Talos 1.15
+# (`.cluster.etcd` is deprecated there, not removed); a dry-run apply against
+# a 1.15.0 node shows no diff. The generated machine.install.image carries
+# this tag, which Talos reads only on install: upgrades go through tuppr.
+# Replace talhelper before a Talos release drops the 1.14 config format.
 talosVersion: v1.14.8
 # renovate: image=registry.k8s.io/kube-apiserver
 kubernetesVersion: v1.37.4
