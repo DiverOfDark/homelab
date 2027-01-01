@@ -157,15 +157,34 @@ spec:
                   enabled: true
             # CVE-2025-30156: Ceph >= 20.2.4 + one-off rotation of the core daemon
             # keys to AES256K (Rook's quick resolution guide). Bump keyGeneration
-            # to rotate again. CSI keys stay `aes` (chart default) until every
-            # node runs kernel >= 7.0.
+            # to rotate again.
             security:
               cephx:
                 daemon:
                   keyRotationPolicy: KeyGeneration
                   keyGeneration: 2
+                # CSI keys move to AES256K: every node runs kernel >= 7.0 since
+                # Talos 1.15 (kernel 7.3). Rook creates new users
+                # (`client.csi-*.2`) and only NEW mounts use them; mounts made
+                # before the rotation stay on the old `aes` users until their
+                # node reboots. keepPriorKeyCountMax must stay 1 until every
+                # node has rebooted: at 0 (the default) Rook deletes the old
+                # users and those mounts lose access.
+                # Step 2, after the reboots: keepPriorKeyCountMax 0 and
+                # `allowedCiphers: [aes256k]` (clears the AUTH_INSECURE_*
+                # warnings). Roll back with `keyType: aes`, a higher
+                # keyGeneration and keepPriorKeyCountMax 2.
                 csi:
-                  keyType: aes
+                  keyRotationPolicy: KeyGeneration
+                  keyGeneration: 2
+                  keepPriorKeyCountMax: 1
+                  keyType: aes256k
+                # No mirroring peer exists, so nothing uses this key; rotated
+                # only because it counts as an insecure client key.
+                rbdMirrorPeer:
+                  keyRotationPolicy: KeyGeneration
+                  keyGeneration: 2
+                  keyType: aes256k
             dataDirHostPath: /var/lib/rook-ceph
             # readAffinity MUST stay off. It makes CSI mount CephFS with
             # read_from_replica=localize, and the kernel CephFS client (6.18)
