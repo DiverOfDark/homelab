@@ -29,7 +29,7 @@ terraform {
     # in k3s-apps/litellm.yaml (Renovate group "litellm").
     litellm = {
       source  = "BerriAI/litellm"
-      version = "1.114.2"
+      version = "1.115.1"
     }
     # Hetzner Object Storage has no API of its own for buckets: they are made
     # through its S3 API, for which Hetzner's docs use this provider.
