@@ -6,6 +6,11 @@ version: "3"
 # unless you run `render`. Run everything inside the nix dev shell: it
 # provides topf, sops, the age key, and HEADLAMP_OIDC_CLIENT_ID.
 
+# Node filters: go-task shell-quotes everything after `--` itself, so the
+# tasks pass {{ .CLI_ARGS }} to --nodes-filter WITHOUT quotes of their own.
+# Quoting it twice turns '^host$' into an unquoted word, and an empty or
+# mangled filter matches every node.
+
 vars:
   # Hides the Talos discovery cluster ID, which TOPF prints as-is; tokens,
   # keys and SOPS values are already redacted by TOPF itself. CI logs of this
@@ -22,7 +27,7 @@ tasks:
       - |
         out=$(mktemp)
         rc=0
-        topf apply --dry-run {{ if .CLI_ARGS }}--nodes-filter '{{ .CLI_ARGS }}'{{ end }} > "$out" 2>&1 || rc=$?
+        topf apply --dry-run {{ if .CLI_ARGS }}--nodes-filter {{ .CLI_ARGS }}{{ end }} > "$out" 2>&1 || rc=$?
         {{ .MASK_IDS }} "$out"
         rm -f "$out"
         if [ "$rc" = 2 ]; then rc=0; fi
@@ -58,7 +63,7 @@ tasks:
       # 30 s before it moves on to the next node.
       - |
         set -o pipefail
-        topf apply --mode no-reboot --confirm=false {{ if .CLI_ARGS }}--nodes-filter '{{ .CLI_ARGS }}'{{ end }} 2>&1 | {{ .MASK_IDS }}
+        topf apply --mode no-reboot --confirm=false {{ if .CLI_ARGS }}--nodes-filter {{ .CLI_ARGS }}{{ end }} 2>&1 | {{ .MASK_IDS }}
     preconditions: *preconditions
     prompt: "Apply Talos configs (no reboot){{ if .CLI_ARGS }} to {{ .CLI_ARGS }}{{ else }} to ALL nodes{{ end }}?"
 
@@ -67,7 +72,7 @@ tasks:
     cmds:
       - |
         set -o pipefail
-        topf apply --mode staged --confirm=false --nodes-filter '{{ .CLI_ARGS }}' 2>&1 | {{ .MASK_IDS }}
+        topf apply --mode staged --confirm=false --nodes-filter {{ .CLI_ARGS }} 2>&1 | {{ .MASK_IDS }}
     requires:
       vars: [CLI_ARGS]
     preconditions: *preconditions
@@ -76,7 +81,7 @@ tasks:
   render:
     desc: "Write the full machine configs to ./output (CONTAINS SECRETS, gitignored; delete when done)"
     cmds:
-      - topf render -o output {{ if .CLI_ARGS }}--nodes-filter '{{ .CLI_ARGS }}'{{ end }}
+      - topf render -o output {{ if .CLI_ARGS }}--nodes-filter {{ .CLI_ARGS }}{{ end }}
     preconditions: *preconditions
 
   talosconfig:
