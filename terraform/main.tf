@@ -35,7 +35,7 @@ terraform {
     # through its S3 API, for which Hetzner's docs use this provider.
     minio = {
       source  = "aminueza/minio"
-      version = "3.49.0"
+      version = "3.49.1"
     }
   }
 
