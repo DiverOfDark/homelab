@@ -71,7 +71,7 @@ spec:
           # Waiting here keeps the migration from using up its retries on that.
           extraInitContainers:
             - name: wait-for-postgres
-              image: ghcr.io/cloudnative-pg/postgresql:17
+              image: ghcr.io/cloudnative-pg/postgresql:18
               command:
                 - sh
                 - -c
